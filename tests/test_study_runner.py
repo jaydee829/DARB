@@ -101,3 +101,68 @@ def test_probe_seeds_must_be_a_multiple_of_train_seeds(tmp_path):
 def test_longest_jobs_queued_first():
     jobs = [{"id": "a", "cost": 1.0}, {"id": "b", "cost": 30.0}, {"id": "c", "cost": 5.0}]
     assert [j["id"] for j in run.longest_first(jobs, lambda j: j["cost"])] == ["b", "c", "a"]
+
+
+@pytest.fixture(scope="module")
+def staged(tmp_path_factory):
+    """Probes and default runs shared by the variant tests; every stage before train-arms."""
+    d = tmp_path_factory.mktemp("staged")
+    study = run.load_study(write_cfg(d))
+    run.cmd_probe_random(study)
+    run.cmd_train_default(study)
+    run.cmd_probe_trained(study)
+    return d
+
+
+def _study(d: Path, results: str, **over):
+    cfg = write_cfg(d, results_dir=results, **over)
+    return run.load_study(cfg)
+
+
+def test_unset_arm_variant_blocks_arms_but_not_earlier_stages(staged):
+    import pandas as pd
+
+    study = _study(staged, "res_unset")
+    run.cmd_weights(study)
+    run.cmd_figures(study)  # no yardstick yet; the figure stage must not need evaluate
+    spread = pd.read_csv(study.results / "kc_spread.csv")
+    assert set(spread["variant"]) == set(run.VARIANTS)
+    assert set(pd.read_csv(study.results / "weights.csv")["variant"]) == set(run.VARIANTS)
+    arms = pd.read_csv(study.results / "arm_weights.csv")
+    assert "darb" not in set(arms["arm"])
+    for stage in (run.cmd_train_arms, run.cmd_evaluate):
+        with pytest.raises(run.ArmVariantNotChosenError, match="arm_variant"):
+            stage(study)
+    assert not study.run_dir("Hopper-v5", "equal", 0).exists()
+
+
+def test_invalid_arm_variant_rejected(staged):
+    with pytest.raises(ValueError, match="arm_variant"):
+        run.cmd_weights(_study(staged, "res_bad", arm_variant="nope"))
+
+
+def test_chosen_variant_writes_darb_arm_rows_and_enters_fingerprint(staged):
+    import pandas as pd
+
+    a = _study(staged, "res_a", arm_variant="all_steps")
+    b = _study(staged, "res_b", arm_variant="exclude_sparse_event_steps")
+    run.cmd_weights(a)
+    arms = pd.read_csv(a.results / "arm_weights.csv")
+    assert set(arms.query("arm == 'darb'")["variant"]) == {"all_steps"}
+    w = {"forward": 1.0, "ctrl": 2.0}
+    fa = run.run_settings(a, "Hopper-v5", "darb", 0, w, "all_steps")
+    fb = run.run_settings(b, "Hopper-v5", "darb", 0, w, "exclude_sparse_event_steps")
+    assert fa != fb and fa["arm_variant"] == "all_steps"
+
+
+def test_weights_tables_reach_disk_even_if_darb_arm_raises(staged, monkeypatch):
+    study = _study(staged, "res_degenerate", arm_variant="all_steps")
+
+    def boom(*a, **k):
+        raise ValueError("degenerate DARB arm")
+
+    monkeypatch.setattr(run, "darb_arm_weights", boom)
+    with pytest.raises(ValueError, match="degenerate"):
+        run.cmd_weights(study)
+    for name in ("weights", "kc_spread", "gradient_stats"):
+        assert (study.results / f"{name}.csv").is_file()

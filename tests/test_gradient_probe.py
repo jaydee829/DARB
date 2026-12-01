@@ -8,6 +8,7 @@ from darb.probes.gradient import (
     ProbeData,
     collect,
     darb_from_probe,
+    drop_sparse_event_steps,
     gradient_stats,
     load,
     running_max,
@@ -186,3 +187,47 @@ def test_declared_bounds_override_observed_range():
     assert out["range_source"] == {"a": "observed", "b": "analytic"}
     assert out["w"] == pytest.approx({"a": 0.1, "b": 0.25})
     assert out["k_c"] == pytest.approx({"a": 0.25 / 0.35, "b": 0.1 / 0.35})
+
+
+def _event_probe(sparse, episode=None):
+    # a jumps by 8 on the last step, where the sparse term s fires; b changes by 1 every step.
+    a = np.array([0.0, 1.0, 1.5, 2.0, 10.0])
+    b = np.array([0.0, 1.0, 0.0, 1.0, 0.0])
+    f = np.c_[a, b, np.asarray(sparse, dtype=float)]
+    abs_df = np.vstack([np.full(3, np.nan), np.abs(np.diff(f, axis=0))])
+    ep = np.zeros(5, dtype=int) if episode is None else np.asarray(episode)
+    abs_df[1:][ep[1:] != ep[:-1]] = np.nan
+    return ProbeData(["a", "b", "s"], f, abs_df, ep, 1.0)
+
+
+def test_exclude_sparse_event_steps_changes_weights_by_hand():
+    data = _event_probe([0, 0, 0, 0, 1])
+    # Ranges are 10 and 1 either way (the full trace's range, not the thinned one).
+    full = darb_from_probe(data, ["a", "b"])
+    assert full["w"] == pytest.approx({"a": 0.8, "b": 1.0})
+    kept = darb_from_probe(drop_sparse_event_steps(data, ["s"]), ["a", "b"])
+    # step 4 (the sparse event) is dropped: max|da| = 1 -> 0.1; b still changes by 1 elsewhere.
+    assert kept["w"] == pytest.approx({"a": 0.1, "b": 1.0})
+    assert kept["range"] == full["range"]
+    assert kept["k_c"]["a"] == pytest.approx(1 / 1.1) and full["k_c"]["a"] == pytest.approx(1 / 1.8)
+
+
+def test_sparse_event_is_a_change_not_a_nonzero_value():
+    # Hopper-like survive: 1 while alive, 0 on the terminal step. Alive steps (constant 1) are not events.
+    data = _event_probe([1, 1, 1, 1, 0])
+    kept = drop_sparse_event_steps(data, ["s"])
+    assert np.isnan(kept.abs_df[4]).all()
+    assert not np.isnan(kept.abs_df[1:4, :2]).any()
+    np.testing.assert_array_equal(data.f, kept.f)  # f itself is untouched
+
+
+def test_event_across_episode_boundary_is_not_an_event():
+    data = _event_probe([0, 0, 0, 1, 1], episode=[0, 0, 0, 1, 1])
+    kept = drop_sparse_event_steps(data, ["s"])
+    # step 3 starts episode 1 (abs_df already NaN); step 4 has no sparse change.
+    np.testing.assert_array_equal(kept.abs_df, data.abs_df)
+
+
+def test_no_sparse_names_returns_identical_trace():
+    data = _event_probe([0, 0, 0, 0, 1])
+    np.testing.assert_array_equal(drop_sparse_event_steps(data, []).abs_df, data.abs_df)

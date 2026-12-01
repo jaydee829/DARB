@@ -24,6 +24,7 @@ def tiny_config(tmp_path: Path) -> Path:
         "n_envs": 1,
         "stats": ["max", "p99", "p95", "decayed_max"],
         "arm_stat": "max",
+        "arm_variant": "exclude_sparse_event_steps",
         "half_life": 10000,
         "bootstrap_resamples": 50,
         "bootstrap_seed": 0,
@@ -46,6 +47,11 @@ def test_study_runner_smoke(tmp_path):
     arms = pd.read_csv(results / "yardstick.csv")
     assert set(arms["arm"]) == {"default", "equal", "darb"}
     assert list((results / "figures").glob("*.png"))
+    both = pd.read_csv(results / "kc_spread.csv")
+    assert set(both["variant"]) == {"all_steps", "exclude_sparse_event_steps"}
+    assert set(pd.read_csv(results / "arm_weights.csv").query("arm == 'darb'")["variant"]) == {
+        "exclude_sparse_event_steps"
+    }
     weights = pd.read_csv(results / "weights.csv").set_index("component")
     assert set(weights.loc["ctrl", "range_source"]) == {"analytic"}
     assert set(weights.loc["forward", "range_source"]) == {"observed"}

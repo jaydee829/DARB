@@ -29,12 +29,24 @@ import pandas as pd
 import torch
 import yaml
 
-from darb.probes.gradient import collect, gradient_stats, load, observed_range, running_max, save
+from darb.probes.gradient import (
+    ProbeData,
+    collect,
+    drop_sparse_event_steps,
+    gradient_stats,
+    load,
+    observed_range,
+    running_max,
+    save,
+)
 from darb.provenance import DEFAULT_PACKAGES, write_meta, write_table
 from darb.study import darb_arm_weights, equal_arm_weights, seed_mean_darb, weight_rows
 from darb.training import component_env, evaluate_yardstick, load_policy, make_env, train_ppo
 
 ARMS = ("default", "equal", "darb")
+# Whether a dense term's |Δf| on steps where a sparse term changes value (a crash, a fall) counts toward its max
+# gradient. A theory choice, so it is reported both ways and the DARB arm needs an explicit `arm_variant`.
+VARIANTS = ("all_steps", "exclude_sparse_event_steps")
 POLICIES = ("random", "trained")
 # Fixed categorical order (one hue per arm / policy, never cycled).
 COLORS = ("#257de0", "#f47230", "#00b894")
@@ -42,6 +54,10 @@ COLORS = ("#257de0", "#f47230", "#00b894")
 
 class StaleArtifactError(RuntimeError):
     """An existing probe or run was made with settings that differ from the current config."""
+
+
+class ArmVariantNotChosenError(RuntimeError):
+    """The DARB arm was requested but the config does not say which gradient variant to use."""
 
 
 @dataclass
@@ -57,6 +73,25 @@ class Study:
     def param(self, task: str, key: str) -> Any:
         """A per-task override if present, else the top-level value."""
         return self.tasks[task].get(key, self.cfg.get(key))
+
+    def arm_variant(self) -> str:
+        """The configured DARB-arm variant.
+
+        Raises:
+            ArmVariantNotChosenError: If ``arm_variant`` is unset.
+            ValueError: If it is not one of ``VARIANTS``.
+        """
+        v = self.cfg.get("arm_variant")
+        if v is None:
+            raise ArmVariantNotChosenError(
+                f"config key `arm_variant` is unset. The DARB arm depends on a theory choice that is reserved for "
+                f"you: whether dense |Δf| on steps where a sparse term fires (highway collisions, MuJoCo falls) "
+                f"counts toward max|Δf|. Set `arm_variant` in {self.config_path} to one of {list(VARIANTS)}; "
+                "weights.csv and kc_spread.csv report both."
+            )
+        if v not in VARIANTS:
+            raise ValueError(f"arm_variant {v!r} must be one of {list(VARIANTS)}")
+        return str(v)
 
     def env_kwargs(self, task: str) -> dict[str, Any]:
         return dict(self.tasks[task].get("env_kwargs") or {})
@@ -110,14 +145,17 @@ def settings_path(probe: Path) -> Path:
     return probe.with_name(probe.name + ".settings.json")
 
 
-def run_settings(study: Study, task: str, arm: str, seed: int, weights: dict | None) -> dict[str, Any]:
-    """Everything a training run's result depends on (the DARB arm's weights included)."""
+def run_settings(
+    study: Study, task: str, arm: str, seed: int, weights: dict | None, variant: str | None = None
+) -> dict[str, Any]:
+    """Everything a training run's result depends on (the DARB arm's weights and variant included)."""
     return _norm(
         {
             "task": task,
             "arm": arm,
             "seed": seed,
             "weights": weights,
+            "arm_variant": variant,
             "steps": int(study.param(task, "train_timesteps")),
             "n_envs": int(study.param(task, "n_envs")),
             "env_kwargs": study.env_kwargs(task),
@@ -301,13 +339,14 @@ def cmd_probe_trained(study: Study) -> None:
 
 
 def _train(study: Study, arms: Sequence[str]) -> None:
+    variant = study.arm_variant() if "darb" in arms else None
     jobs = []
     for task in study.tasks:
-        weights = arm_weights(study, task) if any(a != "default" for a in arms) else {"default": None}
+        weights = arm_weights(study, task, variant) if any(a != "default" for a in arms) else {"default": None}
         for arm in arms:
             for seed in study.param(task, "train_seeds"):
                 out = study.run_dir(task, arm, seed)
-                expected = run_settings(study, task, arm, seed, weights[arm])
+                expected = run_settings(study, task, arm, seed, weights[arm], variant if arm == "darb" else None)
                 if out.exists():
                     check_run(out, expected)
                     continue
@@ -363,86 +402,119 @@ def _groups(study: Study, task: str, policy: str) -> list[int] | None:
     return [policy_seed(study, task, i) for i in range(len(study.cfg["probe_seeds"]))]
 
 
-def arm_weights(study: Study, task: str) -> dict[str, dict[str, float] | None]:
+def variant_probes(probes: Sequence[ProbeData], specs: Sequence[Any], variant: str) -> list[ProbeData]:
+    """Applies a gradient variant to probe traces (see ``VARIANTS``)."""
+    if variant == "all_steps":
+        return list(probes)
+    sparse = [s.name for s in specs if s.kind == "sparse"]
+    return [drop_sparse_event_steps(p, sparse) for p in probes]
+
+
+def arm_weights(study: Study, task: str, variant: str | None) -> dict[str, dict[str, float] | None]:
     """P4 dense weights per arm. Default is None (env reward untouched); DARB uses trained-policy statistics.
+
+    Args:
+        study: The loaded config.
+        task: Task id.
+        variant: Gradient variant for the DARB arm; the arm is omitted when None.
 
     Raises:
         ValueError: If the DARB arm would be degenerate (a zero or non-finite weight).
     """
-    dense = [s for s in _specs(study, task) if s.kind == "dense"]
+    specs = _specs(study, task)
+    dense = [s for s in specs if s.kind == "dense"]
     k_gym = {s.name: s.weight for s in dense}
+    arms: dict[str, dict[str, float] | None] = {"default": None, "equal": equal_arm_weights(list(k_gym))}
+    if variant is None:
+        return arms
     stat = study.cfg["arm_stat"]
-    agg = seed_mean_darb(
-        _load_probes(study, task, "trained"), list(k_gym), stat, int(study.param(task, "half_life")), _bounds(dense)
-    )
-    return {
-        "default": None,
-        "equal": equal_arm_weights(list(k_gym)),
-        "darb": darb_arm_weights(k_gym, agg["k_c"], agg["range"], label=f"{task}/{stat} (trained probes)"),
-    }
+    probes = variant_probes(_load_probes(study, task, "trained"), specs, variant)
+    agg = seed_mean_darb(probes, list(k_gym), stat, int(study.param(task, "half_life")), _bounds(dense))
+    arms["darb"] = darb_arm_weights(k_gym, agg["k_c"], agg["range"], label=f"{task}/{stat}/{variant} (trained probes)")
+    return arms
 
 
 def cmd_weights(study: Study) -> None:
     grad_rows, rows, spreads, arm_rows = [], [], [], []
+    chosen = study.cfg.get("arm_variant")
+    if chosen is not None:
+        study.arm_variant()  # validates the value
     for task in study.tasks:
         specs = _specs(study, task)
         k_gym = {s.name: s.weight for s in specs if s.kind == "dense"}
         half_life = int(study.param(task, "half_life"))
         for policy in POLICIES:
-            probes = _load_probes(study, task, policy)
-            for seed, p in zip(study.cfg["probe_seeds"], probes, strict=True):
-                for s in specs:
-                    j = p.names.index(s.name)
-                    st = gradient_stats(p.abs_df[:, j], half_life) if np.any(np.isfinite(p.abs_df[:, j])) else {}
-                    grad_rows.append(
-                        {
-                            "task": task,
-                            "policy": policy,
-                            "seed": seed,
-                            "component": s.name,
-                            "kind": s.kind,
-                            **st,
-                            "observed_range": observed_range(p.f[:, j]),
-                            "bound_min": s.bounds[0] if s.bounds else None,
-                            "bound_max": s.bounds[1] if s.bounds else None,
-                            "steps": len(p.f),
-                        }
+            raw_probes = _load_probes(study, task, policy)
+            for variant in VARIANTS:
+                probes = variant_probes(raw_probes, specs, variant)
+                for seed, p in zip(study.cfg["probe_seeds"], probes, strict=True):
+                    for s in specs:
+                        j = p.names.index(s.name)
+                        st = gradient_stats(p.abs_df[:, j], half_life) if np.any(np.isfinite(p.abs_df[:, j])) else {}
+                        grad_rows.append(
+                            {
+                                "task": task,
+                                "policy": policy,
+                                "variant": variant,
+                                "seed": seed,
+                                "component": s.name,
+                                "kind": s.kind,
+                                **st,
+                                "observed_range": observed_range(p.f[:, j]),
+                                "bound_min": s.bounds[0] if s.bounds else None,
+                                "bound_max": s.bounds[1] if s.bounds else None,
+                                "steps": len(p.f),
+                            }
+                        )
+                for stat in study.cfg["stats"]:
+                    comp_rows, spread = weight_rows(
+                        probes,
+                        k_gym,
+                        stat,
+                        half_life,
+                        int(study.cfg["bootstrap_resamples"]),
+                        int(study.cfg["bootstrap_seed"]),
+                        bounds=_bounds(specs),
+                        groups=_groups(study, task, policy),
                     )
-            for stat in study.cfg["stats"]:
-                comp_rows, spread = weight_rows(
-                    probes,
-                    k_gym,
-                    stat,
-                    half_life,
-                    int(study.cfg["bootstrap_resamples"]),
-                    int(study.cfg["bootstrap_seed"]),
-                    bounds=_bounds(specs),
-                    groups=_groups(study, task, policy),
-                )
-                rows += [{"task": task, "policy": policy, "stat": stat, **r} for r in comp_rows]
-                unit = "policy" if policy == "trained" else "seed"
-                spreads.append({"task": task, "policy": policy, "stat": stat, **spread, "bootstrap_unit": unit})
-        arms = arm_weights(study, task)
-        for arm, w in arms.items():
-            for s in specs:
-                weight = s.weight if (w is None or s.kind != "dense") else w[s.name]
-                arm_rows.append({"task": task, "arm": arm, "component": s.name, "kind": s.kind, "weight": weight})
+                    head = {"task": task, "policy": policy, "variant": variant, "stat": stat}
+                    rows += [{**head, **r} for r in comp_rows]
+                    unit = "policy" if policy == "trained" else "seed"
+                    spreads.append({**head, **spread, "bootstrap_unit": unit})
+    # Written before the arms are built: a degenerate DARB arm raises, and the flags in these tables are how
+    # the degeneracy is diagnosed.
     study.table(pd.DataFrame(grad_rows), "gradient_stats")
     study.table(pd.DataFrame(rows), "weights")
     study.table(pd.DataFrame(spreads), "kc_spread")
+    for task in study.tasks:
+        specs = _specs(study, task)
+        for arm, w in arm_weights(study, task, chosen).items():
+            for s in specs:
+                weight = s.weight if (w is None or s.kind != "dense") else w[s.name]
+                arm_rows.append(
+                    {
+                        "task": task,
+                        "arm": arm,
+                        "variant": chosen if arm == "darb" else None,
+                        "component": s.name,
+                        "kind": s.kind,
+                        "weight": weight,
+                    }
+                )
     study.table(pd.DataFrame(arm_rows), "arm_weights")
 
 
 def cmd_evaluate(study: Study) -> None:
     jobs, cached = [], {}
     eval_seed = int(study.cfg["eval_seed"])
+    variant = study.arm_variant()
     for task in study.tasks:
         n_ep = int(study.param(task, "eval_episodes"))
-        weights = arm_weights(study, task)
+        weights = arm_weights(study, task, variant)
         for arm in ARMS:
             for seed in study.param(task, "train_seeds"):
                 run = study.run_dir(task, arm, seed)
-                rs = run_settings(study, task, arm, seed, weights[arm])
+                rs = run_settings(study, task, arm, seed, weights[arm], variant if arm == "darb" else None)
                 check_run(run, rs)
                 settings = _norm({"run": rs, "n_episodes": n_ep, "seed": eval_seed})
                 f = run / "yardstick.json"
@@ -518,7 +590,9 @@ def cmd_figures(study: Study) -> None:
     _save_fig(study, fig, "convergence")
 
     # P3 spread with bootstrap CI, per stat and policy.
+    shown = study.cfg.get("arm_variant") or VARIANTS[0]
     spread = pd.read_csv(study.results / "kc_spread.csv")
+    spread = spread[spread.variant == shown]
     stats = list(study.cfg["stats"])
     fig, axes = _axes(len(tasks))
     for ax, task in zip(axes, tasks, strict=True):
@@ -534,11 +608,13 @@ def cmd_figures(study: Study) -> None:
         ax.axhline(1.0, color="#9c9c9c", lw=1)
         ax.set_xticks(np.arange(len(stats)), stats, fontsize=7)
         ax.set_title(task, fontsize=9)
-    axes[0].set_ylabel("max k_c / min k_c (95% CI)")
+    axes[0].set_ylabel(f"max k_c / min k_c (95% CI)\n{shown}")
     axes[-1].legend(fontsize=7, frameon=False)
     _save_fig(study, fig, "kc_spread")
 
     # P4 yardstick per arm, one dot per training seed.
+    if not (study.results / "yardstick.csv").exists():
+        return  # evaluate has not run (it needs arm_variant)
     yard = pd.read_csv(study.results / "yardstick.csv")
     fig, axes = _axes(len(tasks))
     for ax, task in zip(axes, tasks, strict=True):

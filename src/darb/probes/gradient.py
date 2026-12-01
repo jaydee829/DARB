@@ -88,6 +88,32 @@ def collect(
     return ProbeData(names, f, abs_df, episode, dt)
 
 
+def drop_sparse_event_steps(data: ProbeData, sparse: Sequence[str]) -> ProbeData:
+    """Blanks every component's ``|Δf|`` on steps where a sparse term changes value.
+
+    A sparse term's discontinuity (a crash, or a Hopper falling over) is a terminal event, not dynamics, yet the
+    dense terms jump on the same step (highway clips acceleration once crashed), so such a step can set a dense
+    term's max by itself. "Fires" means the sparse value differs from the previous step within the episode, which
+    covers highway ``collision`` 0 -> 1 and MuJoCo ``survive`` 1 -> 0 on the falling step but not the many steps
+    where survive stays 1. Episode-start steps are already NaN and so never count.
+
+    Args:
+        data: Probe trace.
+        sparse: Names of the sparse components.
+
+    Returns:
+        A copy whose ``abs_df`` is NaN on event steps; ``f`` and the rest are unchanged.
+    """
+    if not sparse:
+        return data
+    cols = [data.names.index(n) for n in sparse]
+    with np.errstate(invalid="ignore"):
+        event = np.any(data.abs_df[:, cols] > 0, axis=1)
+    abs_df = data.abs_df.copy()
+    abs_df[event] = np.nan
+    return ProbeData(data.names, data.f, abs_df, data.episode, data.dt)
+
+
 def gradient_stats(abs_df: np.ndarray, half_life: int = 10_000) -> dict[str, float]:
     """Summarizes a 1-D series of per-step absolute changes.
 
