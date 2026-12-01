@@ -98,7 +98,8 @@ def run_jobs(fn: Callable[..., Any], jobs: Sequence[dict[str, Any]], study: Stud
 
 def _probe_job(task: str, env_kwargs: dict, seed: int, n_steps: int, out: str, policy_run: str | None) -> str:
     env = make_env(task, **env_kwargs)
-    policy = load_policy(Path(policy_run)) if policy_run else None
+    # Trained probes sample from the policy: that is the action distribution training explores.
+    policy = load_policy(Path(policy_run), deterministic=False, seed=seed) if policy_run else None
     data = collect(component_env(env), n_steps, seed, policy)
     tmp = Path(out).with_suffix(".tmp.npz")
     save(data, tmp)
@@ -201,6 +202,10 @@ def _specs(study: Study, task: str) -> list:
     return component_env(make_env(task, **study.env_kwargs(task))).specs
 
 
+def _bounds(specs: Sequence[Any]) -> dict[str, tuple[float, float]]:
+    return {s.name: s.bounds for s in specs if s.bounds is not None}
+
+
 def _load_probes(study: Study, task: str, policy: str) -> list:
     return [load(study.probe_path(task, policy, s)) for s in study.cfg["probe_seeds"]]
 
@@ -210,7 +215,11 @@ def arm_weights(study: Study, task: str) -> dict[str, dict[str, float] | None]:
     dense = [s for s in _specs(study, task) if s.kind == "dense"]
     k_gym = {s.name: s.weight for s in dense}
     agg = seed_mean_darb(
-        _load_probes(study, task, "trained"), list(k_gym), study.cfg["arm_stat"], int(study.param(task, "half_life"))
+        _load_probes(study, task, "trained"),
+        list(k_gym),
+        study.cfg["arm_stat"],
+        int(study.param(task, "half_life")),
+        _bounds(dense),
     )
     return {
         "default": None,
@@ -239,7 +248,9 @@ def cmd_weights(study: Study) -> None:
                             "component": s.name,
                             "kind": s.kind,
                             **st,
-                            "range": observed_range(p.f[:, j]),
+                            "observed_range": observed_range(p.f[:, j]),
+                            "bound_min": s.bounds[0] if s.bounds else None,
+                            "bound_max": s.bounds[1] if s.bounds else None,
                             "steps": len(p.f),
                         }
                     )
@@ -251,6 +262,7 @@ def cmd_weights(study: Study) -> None:
                     half_life,
                     int(study.cfg["bootstrap_resamples"]),
                     int(study.cfg["bootstrap_seed"]),
+                    bounds=_bounds(specs),
                 )
                 rows += [{"task": task, "policy": policy, "stat": stat, **r} for r in comp_rows]
                 spreads.append(

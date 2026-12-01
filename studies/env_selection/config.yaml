@@ -30,8 +30,11 @@ families:
         probe_steps: 5000
         # Same number of half-lives per probe as MuJoCo (50k steps / 10k).
         half_life: 1000
-        # highway-env's published SB3 PPO example budget (2e4 steps) and hyperparameters, with n_steps sized
-        # so each rollout is 12 minibatches over 4 envs. MuJoCo tasks use SB3 PPO defaults.
+        # Budget and hyperparameters from highway-env's SB3 PPO example (verified 2026-12-01):
+        # https://github.com/Farama-Foundation/HighwayEnv/blob/master/scripts/sb3_highway_ppo.py
+        # (highway-fast-v0, net_arch pi/vf [256, 256], batch_size 64, n_steps = batch_size * 12 // n_cpu,
+        # n_epochs 10, learning_rate 5e-4, gamma 0.8, total_timesteps 2e4). The example uses 6 SubprocVecEnv
+        # workers; here n_envs = 4, so n_steps = 64 * 12 // 4 = 192. MuJoCo tasks use SB3 PPO defaults.
         train_timesteps: 20000
         ppo_kwargs:
           n_steps: 192

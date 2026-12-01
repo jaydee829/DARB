@@ -71,7 +71,11 @@ def highway_components(env: gym.Env) -> list[ComponentSpec]:
     while isinstance(e, gym.Wrapper):
         if isinstance(e, HighwayDarbRewards):
             cfg = e.config
-            return [ComponentSpec(n, f"reward_{n}", float(cfg[wkey]), kind) for n, _, wkey, kind in _TERMS]  # type: ignore[arg-type]
+            # All three terms are in [0, 1]: crashed flag, lane / (lanes - 1), and speed clipped to [0, 1].
+            return [
+                ComponentSpec(n, f"reward_{n}", float(cfg[wkey]), kind, (0.0, 1.0))  # type: ignore[arg-type]
+                for n, _, wkey, kind in _TERMS
+            ]
         e = e.env
     raise ValueError("highway-fast-v0 has reward components only when wrapped in HighwayDarbRewards")
 

@@ -165,3 +165,13 @@ def test_darb_from_probe_honours_half_life():
     )
     out = darb_from_probe(data, ["a", "b"], stat="decayed_max", half_life=10)
     assert out["w"]["a"] == pytest.approx(4.0 * 0.5**2 / 4.0)
+
+
+def test_declared_bounds_override_observed_range():
+    # observed: a range 10, b range 2 (w 0.1, 0.5). Declared b bounds (-3, 1) -> range 4 -> w_b = 1/4.
+    data = _probe(np.arange(11), [0, 1, 2, 1, 0, 1, 2, 1, 0, 1, 2])
+    out = darb_from_probe(data, ["a", "b"], bounds={"b": (-3.0, 1.0)})
+    assert out["range"] == pytest.approx({"a": 10.0, "b": 4.0})
+    assert out["range_source"] == {"a": "observed", "b": "analytic"}
+    assert out["w"] == pytest.approx({"a": 0.1, "b": 0.25})
+    assert out["k_c"] == pytest.approx({"a": 0.25 / 0.35, "b": 0.1 / 0.35})

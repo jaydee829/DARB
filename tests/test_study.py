@@ -87,3 +87,20 @@ def test_bootstrap_unbounded_spread_is_inf_not_nan():
 
 def test_kc_spread_zero_gain_is_inf():
     assert kc_spread({"a": 0.0, "b": 1.0}) == np.inf
+
+
+def test_weight_rows_use_declared_bounds_and_record_source():
+    # b declared on (0, 2): range 2 instead of observed 1, so w_b = 1/2 on both seeds; a stays observed (5/6).
+    rows, _ = weight_rows(
+        SEEDS, {"a": 1.0, "b": 0.1}, stat="max", half_life=10, n_resamples=50, rng_seed=0, bounds={"b": (0.0, 2.0)}
+    )
+    by = {r["component"]: r for r in rows}
+    assert by["a"]["range_source"] == "observed" and by["b"]["range_source"] == "analytic"
+    assert by["b"]["range"] == 2.0 and by["b"]["w"] == pytest.approx(0.5)
+    # k_c from w = (5/6, 1/2): a = 1 - (5/6)/(4/3) = 3/8; raw_b = K * k_c_b / range_b, K = 1*3 + 0.1*2
+    assert by["b"]["raw_weight"] == pytest.approx(3.2 * (5 / 8) / 2.0)
+
+
+def test_weight_rows_record_observed_source_without_bounds():
+    rows, _ = weight_rows(SEEDS, {"a": 1.0, "b": 0.1}, stat="max", half_life=10, n_resamples=50, rng_seed=0)
+    assert {r["range_source"] for r in rows} == {"observed"}

@@ -18,12 +18,15 @@ class ComponentSpec:
         info_key: Key in ``info`` holding the weighted component value ``weight * f``.
         weight: The environment's weight for this component.
         kind: ``"dense"`` or ``"sparse"``.
+        bounds: Analytic ``(min, max)`` of the unweighted ``f`` over the reward function's domain, or None when
+            it is unbounded or not derivable (the range then comes from observed rollouts).
     """
 
     name: str
     info_key: str
     weight: float
     kind: Literal["dense", "sparse"]
+    bounds: tuple[float, float] | None = None
 
 
 class ComponentMismatchError(RuntimeError):

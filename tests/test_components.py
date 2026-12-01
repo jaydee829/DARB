@@ -57,3 +57,21 @@ def test_reweight_rejects_sparse_and_unknown_keys():
         ReweightWrapper(base, {"survive": 2.0})
     with pytest.raises(KeyError):
         ReweightWrapper(base, {"nope": 2.0})
+
+
+def _bounds(env_id, **kw):
+    return {s.name: s.bounds for s in ComponentRewardWrapper(gym.make(env_id, **kw)).specs}
+
+
+def test_hopper_ctrl_bounds_from_action_space():
+    b = _bounds("Hopper-v5")
+    assert b["ctrl"] == pytest.approx((-3.0, 0.0))  # 3 actuators in [-1, 1]
+    assert b["forward"] is None
+    assert b["survive"] == (0.0, 1.0)
+
+
+def test_ant_contact_bounds_follow_force_clip():
+    # contact f = -sum(clip(cfrc_ext, lo, hi)^2) over 14 bodies x 6 = 84 entries
+    assert _bounds("Ant-v5")["contact"] == pytest.approx((-84.0, 0.0))
+    assert _bounds("Ant-v5", contact_force_range=(-2.0, 0.5))["contact"] == pytest.approx((-84 * 4.0, 0.0))
+    assert _bounds("Ant-v5")["ctrl"] == pytest.approx((-8.0, 0.0))

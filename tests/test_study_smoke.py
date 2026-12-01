@@ -46,6 +46,9 @@ def test_study_runner_smoke(tmp_path):
     arms = pd.read_csv(results / "yardstick.csv")
     assert set(arms["arm"]) == {"default", "equal", "darb"}
     assert list((results / "figures").glob("*.png"))
+    weights = pd.read_csv(results / "weights.csv").set_index("component")
+    assert set(weights.loc["ctrl", "range_source"]) == {"analytic"}
+    assert set(weights.loc["forward", "range_source"]) == {"observed"}
 
     before = {n: (results / f"{n}.csv").read_bytes() for n in ("weights", "kc_spread", "arm_weights")}
     subprocess.run([sys.executable, str(RUN), "weights", "--config", str(cfg)], check=True)

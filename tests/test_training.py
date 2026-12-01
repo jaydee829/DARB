@@ -11,7 +11,7 @@ HIGHWAY = {"config": {"normalize_reward": False}}
 def manual_default_return(run, env_id, n_episodes, seed):
     """Un-wrapped env, raw env reward, loaded policy: what the yardstick must equal."""
     env = gym.make(env_id)
-    policy = load_policy(run)
+    policy = load_policy(run, deterministic=True)
     total = []
     for i in range(n_episodes):
         obs, _ = env.reset(seed=seed + i)
@@ -51,7 +51,7 @@ def test_load_policy_applies_saved_obs_normalization(hopper_run):
     assert not np.allclose(vn.obs_rms.mean, 0.0)  # normalization stats were actually learned
     obs = np.random.default_rng(0).normal(size=11).astype(np.float32)
     expected, _ = model.predict(vn.normalize_obs(obs), deterministic=True)
-    np.testing.assert_allclose(load_policy(hopper_run)(obs), expected)
+    np.testing.assert_allclose(load_policy(hopper_run, deterministic=True)(obs), expected)
 
 
 def test_train_ppo_is_deterministic(tmp_path, hopper_run):
@@ -85,3 +85,17 @@ def test_make_env_highway_has_gate_and_components():
 def test_make_env_passes_env_kwargs_to_specs():
     env = make_env("Hopper-v5", ctrl_cost_weight=0.5)
     assert next(s for s in component_env(env).specs if s.name == "ctrl").weight == 0.5
+
+
+def test_stochastic_probe_policy_is_seeded_and_reproducible(hopper_run):
+    from darb.probes.gradient import collect
+
+    def probe(seed):
+        return collect(
+            component_env(make_env("Hopper-v5")), 300, seed, load_policy(hopper_run, deterministic=False, seed=seed)
+        ).f
+
+    a, b = probe(3), probe(3)
+    np.testing.assert_array_equal(a, b)
+    det = collect(component_env(make_env("Hopper-v5")), 300, 3, load_policy(hopper_run, deterministic=True)).f
+    assert not np.array_equal(a, det)  # it really samples

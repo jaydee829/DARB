@@ -50,3 +50,11 @@ def test_git_dirty_sees_whole_repo_but_not_results(tmp_path):
     assert git_state(sub)[1] is False
     (tmp_path / "top.txt").write_text("new\n")  # outside the cwd subdir: must still count
     assert git_state(sub)[1] is True
+
+
+def test_write_table_writes_inf_deterministically(tmp_path):
+    cfg = tmp_path / "c.yaml"
+    cfg.write_text("a: 1\n")
+    write_table(pd.DataFrame({"hi": [float("inf"), 2.0]}), tmp_path / "t.csv", cfg)
+    assert (tmp_path / "t.csv").read_bytes() == b"hi\ninf\n2\n"
+    assert pd.read_csv(tmp_path / "t.csv")["hi"].iloc[0] == float("inf")

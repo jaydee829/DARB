@@ -21,6 +21,7 @@ def seed_mean_darb(
     components: Sequence[str],
     stat: str,
     half_life: int,
+    bounds: Mapping[str, tuple[float, float]] | None = None,
 ) -> dict[str, Any]:
     """Averages per-seed DARB weights and balances the mean.
 
@@ -29,17 +30,19 @@ def seed_mean_darb(
         components: Dense components to balance.
         stat: Gradient statistic passed to ``darb_from_probe``.
         half_life: Half-life for the ``decayed_max`` statistic.
+        bounds: Analytic component bounds; observed ranges are used for components without one.
 
     Returns:
-        ``{"w", "k_c", "range", "w_per_seed"}``: seed-mean ``w`` and range, ``k_c`` from the mean ``w``, and the
-        per-seed ``w`` dicts (the bootstrap input).
+        ``{"w", "k_c", "range", "range_source", "w_per_seed"}``: seed-mean ``w`` and range, ``k_c`` from the
+        mean ``w``, where each range came from, and the per-seed ``w`` dicts (the bootstrap input).
     """
-    per_seed = [darb_from_probe(p, components, stat=stat, half_life=half_life) for p in probes]
+    per_seed = [darb_from_probe(p, components, stat=stat, half_life=half_life, bounds=bounds) for p in probes]
     w_per_seed = [d["w"] for d in per_seed]
     w = {c: float(np.mean([ws[c] for ws in w_per_seed])) for c in components}
     ranges = {c: float(np.mean([d["range"][c] for d in per_seed])) for c in components}
     k_c = {c: float(v) for c, v in calculate_c_gain(w).items()}
-    return {"w": w, "k_c": k_c, "range": ranges, "w_per_seed": w_per_seed}
+    source = per_seed[0]["range_source"]
+    return {"w": w, "k_c": k_c, "range": ranges, "range_source": source, "w_per_seed": w_per_seed}
 
 
 def kc_spread(k_c: Mapping[str, float]) -> float:
@@ -113,6 +116,7 @@ def weight_rows(
     half_life: int,
     n_resamples: int,
     rng_seed: int,
+    bounds: Mapping[str, tuple[float, float]] | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Builds the P3 table rows for one task, policy and statistic.
 
@@ -123,14 +127,16 @@ def weight_rows(
         half_life: Half-life for ``decayed_max``.
         n_resamples: Bootstrap resamples for the spread CI.
         rng_seed: Bootstrap RNG seed.
+        bounds: Analytic component bounds; observed ranges are used for components without one.
 
     Returns:
-        Per-component rows (``w``, ``k_c``, DARB ``k`` with the arm's ``K``, ``raw_weight``, range, ``k_gym``,
+        Per-component rows (``w``, ``k_c``, DARB ``k`` with the arm's ``K``, ``raw_weight``, range and
+        ``range_source``, ``k_gym``,
         corrected and uncorrected implied priority) and one spread row (``kc_spread``, ``ci_low``, ``ci_high``,
         ``n_seeds``).
     """
     dense = list(k_gym)
-    agg = seed_mean_darb(probes, dense, stat, half_life)
+    agg = seed_mean_darb(probes, dense, stat, half_life, bounds)
     k_c, ranges = agg["k_c"], agg["range"]
     big_k = sum(k_gym[c] * ranges[c] for c in dense)
     k = calculate_gain(big_k, k_c)
@@ -145,6 +151,7 @@ def weight_rows(
             "k": float(k[c]),
             "raw_weight": raw[c],
             "range": ranges[c],
+            "range_source": agg["range_source"][c],
             "k_gym": float(k_gym[c]),
             "implied_corrected": float(corrected[c]),
             "implied_uncorrected": float(uncorrected[c]),

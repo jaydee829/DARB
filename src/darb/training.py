@@ -124,23 +124,29 @@ def train_ppo(
     return out_dir
 
 
-def load_policy(run_dir: Path) -> Callable[[np.ndarray], np.ndarray]:
-    """Loads a trained policy as a deterministic obs-to-action function.
+def load_policy(run_dir: Path, deterministic: bool, seed: int | None = None) -> Callable[[np.ndarray], np.ndarray]:
+    """Loads a trained policy as an obs-to-action function.
 
     Args:
         run_dir: Directory written by ``train_ppo``.
+        deterministic: Use the distribution's mode (evaluation) rather than sampling (probing the action
+            distribution that training explores).
+        seed: Seeds SB3's RNGs (torch included) so sampled actions are reproducible. Recommended when
+            ``deterministic`` is False.
 
     Returns:
         A function of one raw (unnormalized) observation that applies the saved obs normalization first.
     """
     run_dir = Path(run_dir)
     model = PPO.load(run_dir / "model.zip", device="cpu")
+    if seed is not None:
+        model.set_random_seed(seed)
     with open(run_dir / "vecnormalize.pkl", "rb") as fh:
         norm: VecNormalize = pickle.load(fh)
     norm.training = False
 
     def policy(obs: np.ndarray) -> np.ndarray:
-        action, _ = model.predict(norm.normalize_obs(np.asarray(obs)), deterministic=True)  # type: ignore[arg-type]
+        action, _ = model.predict(norm.normalize_obs(np.asarray(obs)), deterministic=deterministic)  # type: ignore[arg-type]
         return action
 
     return policy
@@ -173,7 +179,7 @@ def evaluate_yardstick(
         info_path = run_dir / RUN_INFO
         env_kwargs = json.loads(info_path.read_text())["env_kwargs"] if info_path.exists() else {}
     env = make_env(env_id, **dict(env_kwargs))
-    policy = load_policy(run_dir)
+    policy = load_policy(run_dir, deterministic=True)
     returns = []
     for i in range(n_episodes):
         obs, _ = env.reset(seed=seed + i)

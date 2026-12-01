@@ -119,3 +119,11 @@ def test_prepare_env_hopper_is_noop():
 
     env = gym.make("Hopper-v5")
     assert prepare_env(env) is env
+
+
+def test_highway_bounds():
+    assert {s.name: s.bounds for s in make().specs} == {
+        "collision": (0.0, 1.0),
+        "right_lane": (0.0, 1.0),
+        "high_speed": (0.0, 1.0),
+    }

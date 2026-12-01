@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
@@ -136,7 +137,8 @@ def darb_from_probe(
     k_p: Mapping[str, float] | None = None,
     max_reward: float = 1.0,
     half_life: int = 10_000,
-) -> dict[str, dict[str, float]]:
+    bounds: Mapping[str, tuple[float, float]] | None = None,
+) -> dict[str, dict[str, Any]]:
     """Computes DARB weights and gains from probe data.
 
     Args:
@@ -146,10 +148,13 @@ def darb_from_probe(
         k_p: Component priorities; equal when None.
         max_reward: Total reward scale K.
         half_life: Half-life in steps for the ``decayed_max`` statistic.
+        bounds: Analytic ``(min, max)`` per component. Eq. 15's range is the reward function's range, so declared
+            bounds take precedence; components without one fall back to the observed range.
 
     Returns:
-        ``{"w", "k_c", "k", "range"}``, each keyed by component. ``w_i = stat(|df_i|) / range(f_i)``, which is
-        Eq. 15 because the change over one step equals ``max|f_dot|*dt``.
+        ``{"w", "k_c", "k", "range", "range_source"}``, each keyed by component; ``range_source`` is
+        ``"analytic"`` or ``"observed"``. ``w_i = stat(|df_i|) / range(f_i)``, which is Eq. 15 because the change
+        over one step equals ``max|f_dot|*dt``.
 
     Raises:
         ValueError: On an unknown ``stat``, fewer than 2 components, a component with zero range, or all-zero
@@ -160,7 +165,12 @@ def darb_from_probe(
     if len(components) < 2:
         raise ValueError(f"DARB needs at least 2 components to balance, got {len(components)}")
     cols = {name: data.names.index(name) for name in components}
-    ranges = {name: observed_range(data.f[:, i]) for name, i in cols.items()}
+    bounds = bounds or {}
+    ranges = {
+        name: float(bounds[name][1] - bounds[name][0]) if name in bounds else observed_range(data.f[:, i])
+        for name, i in cols.items()
+    }
+    source = {name: "analytic" if name in bounds else "observed" for name in cols}
     max_grads = {name: float(gradient_stats(data.abs_df[:, i], half_life)[stat]) for name, i in cols.items()}
     f_space = {name: [0.0, r] for name, r in ranges.items()}
     w = calculate_weights(f_space, max_grads, list(components), del_t=1.0)
@@ -169,7 +179,7 @@ def darb_from_probe(
         raise ValueError("all component weights are zero (no component changes within an episode)")
     k_c = {k: float(v) for k, v in calculate_c_gain(w).items()}
     k = {name: float(v) for name, v in calculate_gain(max_reward, k_c, k_p).items()}
-    return {"w": w, "k_c": k_c, "k": k, "range": ranges}
+    return {"w": w, "k_c": k_c, "k": k, "range": ranges, "range_source": source}
 
 
 def save(data: ProbeData, path: Path) -> None:

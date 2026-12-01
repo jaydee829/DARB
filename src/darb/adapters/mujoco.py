@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 import gymnasium as gym
+import numpy as np
 
 from darb.adapters import register_components
 from darb.components import ComponentSpec
@@ -24,13 +25,31 @@ def mujoco_components(env: gym.Env) -> list[ComponentSpec]:
     u: Any = env.unwrapped
     specs = [
         ComponentSpec("forward", "reward_forward", u._forward_reward_weight, "dense"),
-        ComponentSpec("ctrl", "reward_ctrl", u._ctrl_cost_weight, "dense"),
+        ComponentSpec("ctrl", "reward_ctrl", u._ctrl_cost_weight, "dense", _ctrl_bounds(u)),
     ]
     if hasattr(u, "_contact_cost_weight"):
-        specs.append(ComponentSpec("contact", "reward_contact", u._contact_cost_weight, "dense"))
+        specs.append(ComponentSpec("contact", "reward_contact", u._contact_cost_weight, "dense", _contact_bounds(u)))
     if hasattr(u, "_healthy_reward"):
-        specs.append(ComponentSpec("survive", "reward_survive", u._healthy_reward, "sparse"))
+        # reward_survive = is_healthy * healthy_reward, so f is 0 or 1.
+        specs.append(ComponentSpec("survive", "reward_survive", u._healthy_reward, "sparse", (0.0, 1.0)))
     return specs
+
+
+def _ctrl_bounds(u: Any) -> tuple[float, float]:
+    """f_ctrl = -sum(a^2) over the action box, so its minimum is at the largest-magnitude corner."""
+    space = u.action_space
+    peak = np.maximum(np.abs(space.low), np.abs(space.high))
+    return (-float(np.sum(peak**2)), 0.0)
+
+
+def _contact_bounds(u: Any) -> tuple[float, float]:
+    """f_contact = -sum(clip(cfrc_ext, lo, hi)^2) over every body's 6-D external force (Ant-v5 contact_cost).
+
+    This is the function's range, not what the robot can physically reach: all entries at the clip is loose.
+    """
+    lo, hi = u._contact_force_range
+    peak = max(abs(lo), abs(hi))
+    return (-float(u.data.cfrc_ext.size * peak**2), 0.0)
 
 
 for _id in _IDS:
