@@ -138,11 +138,22 @@ def test_save_load_roundtrip(tmp_path):
     np.testing.assert_array_equal(got.episode, data.episode)
 
 
-def test_random_policy_reproducible_and_custom_policy_used():
-    mk = lambda: stub_env(a=list(range(6)), ends_after=[])
+def test_custom_policy_is_used():
     seen = []
-    collect(mk(), 3, seed=0, policy=lambda obs: (seen.append(obs), np.zeros(1, dtype=np.float32))[1])
+    collect(stub_env(a=list(range(6)), ends_after=[]), 3, seed=0, policy=lambda obs: (seen.append(obs), np.zeros(1))[1])
     assert len(seen) == 3
+
+
+@pytest.mark.parametrize("env_id", ["Hopper-v5", "highway-fast-v0"])
+def test_random_probes_reproducible_for_same_seed(env_id):
+    # highway-env replaces env.action_space on every reset, so seeding it once would not make the stream reproducible.
+    from darb.training import component_env, make_env
+
+    kwargs = {"config": {"normalize_reward": False}} if env_id.startswith("highway") else {}
+    runs = [collect(component_env(make_env(env_id, **kwargs)), 60, seed=3) for _ in range(2)]
+    np.testing.assert_array_equal(runs[0].f, runs[1].f)
+    other = collect(component_env(make_env(env_id, **kwargs)), 60, seed=4)
+    assert not np.array_equal(runs[0].f, other.f)
 
 
 def test_collect_real_hopper_shapes():

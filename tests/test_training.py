@@ -1,3 +1,4 @@
+import platform
 import gymnasium as gym
 import numpy as np
 import pytest
@@ -42,6 +43,8 @@ def test_train_ppo_saves_artifacts(hopper_run):
     assert (hopper_run / "model.zip").is_file() and (hopper_run / "vecnormalize.pkl").is_file()
     info = json.loads((hopper_run / "run.json").read_text())
     assert len(info["git_sha"]) == 40 and info["weights"] == {"forward": 5.0, "ctrl": 5.0}
+    assert info["python"] == platform.python_version() and isinstance(info["git_dirty"], bool)
+    assert info["versions"]["stable-baselines3"] and info["versions"]["gymnasium"]
 
 
 def test_load_policy_applies_saved_obs_normalization(hopper_run):

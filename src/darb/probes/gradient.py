@@ -58,9 +58,16 @@ def collect(
         The recorded trace.
     """
     names = [s.name for s in env.specs]
-    if policy is None:
-        env.action_space.seed(seed)
-    obs, _ = env.reset(seed=seed)
+    rng = np.random.default_rng(seed)
+
+    def reset(**kwargs: Any) -> np.ndarray:
+        obs, _ = env.reset(**kwargs)
+        if policy is None:
+            # Some envs (highway-env) rebuild action_space on every reset, which would discard a one-time seed.
+            env.action_space.seed(int(rng.integers(2**32)))
+        return obs
+
+    obs = reset(seed=seed)
     f = np.empty((n_steps, len(names)))
     episode = np.empty(n_steps, dtype=int)
     ep = 0
@@ -71,7 +78,7 @@ def collect(
         f[t] = [comps[n] for n in names]
         episode[t] = ep
         if terminated or truncated:
-            obs, _ = env.reset()
+            obs = reset()
             ep += 1
 
     abs_df = np.full_like(f, np.nan)

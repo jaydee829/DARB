@@ -87,7 +87,8 @@ class ComponentRewardWrapper(gym.Wrapper):
             raise KeyError(f"gate key {self._gate_key!r} missing from info; is the family pre-wrapper applied?")
         gate = float(info[self._gate_key]) if self._gate_key is not None else 1.0
         recon = gate * sum(s.weight * f[s.name] for s in self.specs)
-        if abs(recon - float(reward)) > self._atol:
+        # Negated <= so a NaN reward (where > is False) still fails.
+        if not abs(recon - float(reward)) <= self._atol:
             raise ComponentMismatchError(f"components sum to {recon} but env reward is {reward}")
         info["darb_components"] = f
         if self._gate_key is not None:

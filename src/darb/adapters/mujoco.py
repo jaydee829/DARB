@@ -45,11 +45,12 @@ def _ctrl_bounds(u: Any) -> tuple[float, float]:
 def _contact_bounds(u: Any) -> tuple[float, float]:
     """f_contact = -sum(clip(cfrc_ext, lo, hi)^2) over every body's 6-D external force (Ant-v5 contact_cost).
 
-    This is the function's range, not what the robot can physically reach: all entries at the clip is loose.
+    Row 0 of ``cfrc_ext`` is the world body: the cost sums it, but it is structurally always 0, so only the other
+    rows can contribute to the magnitude. All entries at the clip is still loose physically.
     """
     lo, hi = u._contact_force_range
     peak = max(abs(lo), abs(hi))
-    return (-float(u.data.cfrc_ext.size * peak**2), 0.0)
+    return (-float(u.data.cfrc_ext[1:].size * peak**2), 0.0)
 
 
 for _id in _IDS:

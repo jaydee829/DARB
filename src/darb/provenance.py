@@ -49,6 +49,11 @@ def _version(name: str) -> str | None:
         return None
 
 
+def package_versions(packages: Sequence[str] = DEFAULT_PACKAGES) -> dict[str, str | None]:
+    """Installed version of each distribution, None when it is not installed."""
+    return {p: _version(p) for p in packages}
+
+
 def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -73,7 +78,7 @@ def write_meta(path: Path, config_path: Path, packages: Sequence[str] = DEFAULT_
         "config_path": str(config_path),
         "config_sha256": _sha256(config_path),
         "python": platform.python_version(),
-        "versions": {p: _version(p) for p in packages},
+        "versions": package_versions(packages),
         "timestamp_utc": datetime.now(UTC).isoformat(timespec="seconds"),
     }
     meta_path = path.with_name(path.name + ".meta.json")

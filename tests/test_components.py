@@ -1,7 +1,8 @@
 import gymnasium as gym
+import numpy as np
 import pytest
 
-from darb.components import ComponentRewardWrapper, ReweightWrapper
+from darb.components import ComponentMismatchError, ComponentRewardWrapper, ComponentSpec, ReweightWrapper
 
 
 @pytest.mark.parametrize("env_id", ["Hopper-v5", "Walker2d-v5", "HalfCheetah-v5", "Ant-v5"])
@@ -71,7 +72,24 @@ def test_hopper_ctrl_bounds_from_action_space():
 
 
 def test_ant_contact_bounds_follow_force_clip():
-    # contact f = -sum(clip(cfrc_ext, lo, hi)^2) over 14 bodies x 6 = 84 entries
-    assert _bounds("Ant-v5")["contact"] == pytest.approx((-84.0, 0.0))
-    assert _bounds("Ant-v5", contact_force_range=(-2.0, 0.5))["contact"] == pytest.approx((-84 * 4.0, 0.0))
+    # The cost sums all 14 rows of cfrc_ext, but row 0 is the world body, which is always 0; 13 bodies x 6 = 78 entries.
+    assert _bounds("Ant-v5")["contact"] == pytest.approx((-78.0, 0.0))
+    assert _bounds("Ant-v5", contact_force_range=(-2.0, 0.5))["contact"] == pytest.approx((-78 * 4.0, 0.0))
     assert _bounds("Ant-v5")["ctrl"] == pytest.approx((-8.0, 0.0))
+
+
+def test_nan_reward_fails_reconstruction_check():
+    class NanEnv(gym.Env):
+        observation_space = gym.spaces.Box(-1, 1, (1,))
+        action_space = gym.spaces.Box(-1, 1, (1,))
+
+        def reset(self, *, seed=None, options=None):
+            return np.zeros(1, dtype=np.float32), {}
+
+        def step(self, action):
+            return np.zeros(1, dtype=np.float32), float("nan"), False, False, {"reward_a": 1.0}
+
+    env = ComponentRewardWrapper(NanEnv(), specs=[ComponentSpec("a", "reward_a", 1.0, "dense")])
+    env.reset()
+    with pytest.raises(ComponentMismatchError):
+        env.step(env.action_space.sample())

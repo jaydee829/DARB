@@ -9,6 +9,7 @@ from __future__ import annotations
 import importlib
 import json
 import pickle
+import platform
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
@@ -20,7 +21,7 @@ from stable_baselines3.common.vec_env import DummyVecEnv, VecNormalize
 
 from darb.adapters import prepare_env
 from darb.components import ComponentRewardWrapper, ReweightWrapper
-from darb.provenance import git_state
+from darb.provenance import git_state, package_versions
 
 # Env ids registered by importing a third-party package rather than by gymnasium itself.
 _ENV_MODULES = {"highway": "highway_env"}
@@ -113,6 +114,7 @@ def train_ppo(
     model.learn(total_timesteps=total_timesteps)
     model.save(out_dir / "model.zip")
     venv.save(str(out_dir / "vecnormalize.pkl"))
+    sha, dirty = git_state()
     info = {
         "env_id": env_id,
         "weights": w,
@@ -121,7 +123,10 @@ def train_ppo(
         "n_envs": n_envs,
         "env_kwargs": env_kwargs,
         "ppo_kwargs": ppo_kwargs,
-        "git_sha": git_state()[0],
+        "git_sha": sha,
+        "git_dirty": dirty,
+        "python": platform.python_version(),
+        "versions": package_versions(),
         **dict(metadata or {}),
     }
     (out_dir / RUN_INFO).write_text(json.dumps(info, indent=2, sort_keys=True) + "\n")
