@@ -135,6 +135,7 @@ def darb_from_probe(
     stat: str = "max",
     k_p: Mapping[str, float] | None = None,
     max_reward: float = 1.0,
+    half_life: int = 10_000,
 ) -> dict[str, dict[str, float]]:
     """Computes DARB weights and gains from probe data.
 
@@ -144,6 +145,7 @@ def darb_from_probe(
         stat: Gradient statistic, one of ``max``, ``p99``, ``p95``, ``decayed_max``.
         k_p: Component priorities; equal when None.
         max_reward: Total reward scale K.
+        half_life: Half-life in steps for the ``decayed_max`` statistic.
 
     Returns:
         ``{"w", "k_c", "k", "range"}``, each keyed by component. ``w_i = stat(|df_i|) / range(f_i)``, which is
@@ -159,7 +161,7 @@ def darb_from_probe(
         raise ValueError(f"DARB needs at least 2 components to balance, got {len(components)}")
     cols = {name: data.names.index(name) for name in components}
     ranges = {name: observed_range(data.f[:, i]) for name, i in cols.items()}
-    max_grads = {name: float(gradient_stats(data.abs_df[:, i])[stat]) for name, i in cols.items()}
+    max_grads = {name: float(gradient_stats(data.abs_df[:, i], half_life)[stat]) for name, i in cols.items()}
     f_space = {name: [0.0, r] for name, r in ranges.items()}
     w = calculate_weights(f_space, max_grads, list(components), del_t=1.0)
     w = {k: float(v) for k, v in w.items()}

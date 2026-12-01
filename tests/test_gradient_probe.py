@@ -150,3 +150,18 @@ def test_collect_real_hopper_shapes():
     assert data.f.shape == (300, len(data.names)) and data.dt == pytest.approx(0.008)
     assert data.abs_df.shape == data.f.shape
     assert data.episode.max() >= 1  # random hopper falls within 300 steps
+
+
+def test_darb_from_probe_honours_half_life():
+    # |da| = 4 at step 1 then 0 for 20 steps; |db| = 1 throughout. With half_life 10 the spike decays to 1.
+    a = np.array([0.0, 4.0] + [4.0] * 20)
+    b = np.arange(22, dtype=float) % 2
+    data = ProbeData(
+        ["a", "b"],
+        np.c_[a, b],
+        np.c_[np.r_[np.nan, np.abs(np.diff(a))], np.r_[np.nan, np.abs(np.diff(b))]],
+        np.zeros(22, dtype=int),
+        1.0,
+    )
+    out = darb_from_probe(data, ["a", "b"], stat="decayed_max", half_life=10)
+    assert out["w"]["a"] == pytest.approx(4.0 * 0.5**2 / 4.0)

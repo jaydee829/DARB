@@ -1,0 +1,58 @@
+# Env-selection study, Phase B. Paths are relative to this file. Per-task entries may override
+# probe_steps, train_timesteps, train_seeds, n_envs, half_life and ppo_kwargs.
+#
+# Compute projection for Task 10 (timing smoke 2026-12-01, i7-8550U: 4 cores / 8 threads, torch 1 thread/job):
+#   train_ppo, 20k nominal steps, one process alone: Hopper 21.3 s, Walker2d 22.6 s, HalfCheetah 18.4 s,
+#   Ant 27.3 s (each actually 24,576 steps: PPO collects whole 2048 x 4-env rollouts); highway-fast-v0 744 s
+#   (env-bound, ~28 steps/s, measured while other jobs shared the CPU).
+#   Six concurrent jobs give only ~2.8x one job's throughput (6 Hopper runs: 50-54 s each vs 21-23 s alone).
+#   Probes: Hopper 3.6k / Ant 2.1k steps/s random, 1.7k / 1.2k with the trained policy; highway ~40 steps/s.
+#   Single-process work: MuJoCo training 36 runs x 409,600 steps ~ 13,400 s; highway 9 runs x 20k ~ 6,700 s;
+#   probes ~ 2,300 s; evaluation ~ 300 s. Total ~ 22,800 s / 2.8 ~ 8,200 s ~ 2.3 h (~3 h with 30% margin).
+data_dir: data
+results_dir: results
+jobs: 6
+torch_threads: 1
+
+families:
+  mujoco:
+    package: gymnasium
+    tasks:
+      Hopper-v5: {}
+      Walker2d-v5: {}
+      HalfCheetah-v5: {}
+      Ant-v5: {}
+  highway-env:
+    package: highway-env
+    tasks:
+      highway-fast-v0:
+        env_kwargs: {config: {normalize_reward: false}}
+        probe_steps: 5000
+        # Same number of half-lives per probe as MuJoCo (50k steps / 10k).
+        half_life: 1000
+        # highway-env's published SB3 PPO example budget (2e4 steps) and hyperparameters, with n_steps sized
+        # so each rollout is 12 minibatches over 4 envs. MuJoCo tasks use SB3 PPO defaults.
+        train_timesteps: 20000
+        ppo_kwargs:
+          n_steps: 192
+          batch_size: 64
+          n_epochs: 10
+          learning_rate: 0.0005
+          gamma: 0.8
+          policy_kwargs: {net_arch: {pi: [256, 256], vf: [256, 256]}}
+
+probe_seeds: [0, 1, 2, 3, 4]
+probe_steps: 50000
+train_seeds: [0, 1, 2]
+# 50 PPO rollouts of 2048 steps x 4 envs; a multiple of the rollout size so the budget is what actually runs.
+train_timesteps: 409600
+n_envs: 4
+stats: [max, p99, p95, decayed_max]
+# Statistic used for the DARB arm's weights (trained-policy probes); the others are reported only.
+arm_stat: max
+half_life: 10000
+bootstrap_resamples: 2000
+bootstrap_seed: 0
+eval_episodes: 10
+# Evaluation resets use seeds eval_seed + i, disjoint from training and probe seeds.
+eval_seed: 1000

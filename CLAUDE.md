@@ -19,9 +19,21 @@ Planned stages:
 2. **Gradient-free extensions.** Extend DARB to environments where the maximum state/reward gradient cannot be
    derived analytically (black-box dynamics), e.g. online estimation of max gradients from rollouts.
 
-The repo starts empty. Until code exists, the toolchain follows the user-level defaults: `uv` project,
-`uv run pytest`, `uv run ruff format` / `uv run ruff check --fix`, `ty` for type checking. Update this file with
-real commands, layout, and test markers once they exist.
+## Commands
+
+- Tests: `uv run pytest -q` (excludes `slow`). Slow tests: `uv run pytest -m slow -q`. Single test:
+  `uv run pytest tests/test_study.py::test_kc_spread -q`.
+- Lint/format: `uv run ruff check . && uv run ruff format src tests studies`. Type check: `uv run ty check`.
+- Env-selection study: `uv run python studies/env_selection/run.py all --config studies/env_selection/config.yaml`
+  (or one subcommand: `probe-random`, `train-default`, `probe-trained`, `weights`, `train-arms`, `evaluate`,
+  `figures`). Training beyond smoke size needs the code-review gate first.
+
+## Layout
+
+- `src/darb/`: the reusable, tested package (DARB math, component wrappers and adapters, gradient probe, training,
+  study aggregation, provenance).
+- `studies/<name>/`: one config + runner per study; `results/` (CSVs, figures, `.meta.json` sidecars) is
+  committed, `data/` (probes, checkpoints) is gitignored and regenerable.
 
 ## Reference material (outside this repo, read-only)
 
