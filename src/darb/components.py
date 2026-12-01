@@ -50,7 +50,7 @@ class ComponentRewardWrapper(gym.Wrapper):
             env: Environment whose ``info`` carries weighted components.
             specs: Component specs; looked up with ``get_components`` when None.
             check_atol: Tolerance for the reward reconstruction check.
-            gate_key: Optional ``info`` key holding a multiplicative gate ``g`` (e.g. highway-env's on-road flag).
+            gate_key: Optional ``info`` key (resolved from the adapter registry when ``specs`` is None and this is None) holding a multiplicative gate ``g`` (e.g. highway-env's on-road flag).
                 When set, the env reward is ``g * sum(w_i f_i)``, ``info["darb_gate"]`` records ``g``, and
                 ``darb_components`` still reports the ungated ``f_i``.
 
@@ -60,9 +60,11 @@ class ComponentRewardWrapper(gym.Wrapper):
         super().__init__(env)
         if specs is None:
             # Imported lazily because the adapters package imports ComponentSpec from this module.
-            from darb.adapters import get_components
+            from darb.adapters import get_components, get_gate_key
 
             specs = get_components(env)
+            if gate_key is None:
+                gate_key = get_gate_key(env)
         self.specs: list[ComponentSpec] = list(specs)
         for s in self.specs:
             if s.weight == 0:
@@ -78,6 +80,8 @@ class ComponentRewardWrapper(gym.Wrapper):
         """
         obs, reward, terminated, truncated, info = self.env.step(action)
         f = {s.name: float(info[s.info_key]) / s.weight for s in self.specs}
+        if self._gate_key is not None and self._gate_key not in info:
+            raise KeyError(f"gate key {self._gate_key!r} missing from info; is the family pre-wrapper applied?")
         gate = float(info[self._gate_key]) if self._gate_key is not None else 1.0
         recon = gate * sum(s.weight * f[s.name] for s in self.specs)
         if abs(recon - float(reward)) > self._atol:

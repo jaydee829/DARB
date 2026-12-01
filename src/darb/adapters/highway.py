@@ -76,4 +76,14 @@ def highway_components(env: gym.Env) -> list[ComponentSpec]:
     raise ValueError("highway-fast-v0 has reward components only when wrapped in HighwayDarbRewards")
 
 
-register_components("highway-fast-v0", highway_components)
+def prepare_highway(env: gym.Env) -> gym.Env:
+    """Wraps in ``HighwayDarbRewards`` unless already wrapped."""
+    e: Any = env
+    while isinstance(e, gym.Wrapper):
+        if isinstance(e, HighwayDarbRewards):
+            return env
+        e = e.env
+    return HighwayDarbRewards(env)
+
+
+register_components("highway-fast-v0", highway_components, gate_key=HIGHWAY_GATE_KEY, prepare=prepare_highway)

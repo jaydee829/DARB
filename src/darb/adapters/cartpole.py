@@ -82,4 +82,13 @@ def _registered_components(env: gym.Env) -> list[ComponentSpec]:
     raise ValueError("CartPole-v1 has reward components only when wrapped in CartpoleDarbRewards")
 
 
-register_components("CartPole-v1", _registered_components)
+def _prepare(env: gym.Env) -> gym.Env:
+    e: Any = env
+    while isinstance(e, gym.Wrapper):
+        if isinstance(e, CartpoleDarbRewards):
+            return env
+        e = e.env
+    return CartpoleDarbRewards(env)
+
+
+register_components("CartPole-v1", _registered_components, prepare=_prepare)

@@ -1,9 +1,11 @@
+from typing import Any
+
 import gymnasium as gym
 import highway_env  # noqa: F401  (registers the highway envs)
 import pytest
 
 from darb.adapters.highway import HIGHWAY_GATE_KEY, HighwayDarbRewards
-from darb.components import ComponentMismatchError, ComponentRewardWrapper, ReweightWrapper
+from darb.components import ComponentRewardWrapper, ReweightWrapper
 
 
 def make(**config):
@@ -63,15 +65,6 @@ def test_gate_zero_step_reconstructs_and_reports_ungated_components():
     assert info["darb_components"]["high_speed"] > 0
 
 
-def test_gate_ignored_would_mismatch():
-    env = ComponentRewardWrapper(
-        _GateZero(HighwayDarbRewards(gym.make("highway-fast-v0", config={"normalize_reward": False})))
-    )
-    env.reset(seed=0)
-    with pytest.raises(ComponentMismatchError):
-        env.step(1)
-
-
 def test_reweighted_reward_is_gated():
     base = ComponentRewardWrapper(
         _GateZero(HighwayDarbRewards(gym.make("highway-fast-v0", config={"normalize_reward": False}))),
@@ -91,3 +84,38 @@ def test_reweight_ungated_step_matches_formula():
     assert r == pytest.approx(
         info["darb_gate"] * (2.0 * f["right_lane"] + 3.0 * f["high_speed"] - 1.0 * f["collision"])
     )
+
+
+def test_default_constructor_resolves_gate_from_registry():
+    from darb.adapters import prepare_env
+
+    raw = gym.make("highway-fast-v0", config={"normalize_reward": False})
+    env = ComponentRewardWrapper(_GateZero(prepare_env(raw)))
+    env.reset(seed=0)
+    _, r, *_, info = env.step(1)
+    assert r == 0.0 and info["darb_gate"] == 0.0
+
+
+def test_missing_gate_key_error_names_key():
+    env = ComponentRewardWrapper(gym.make("Hopper-v5"), gate_key="nope")
+    env.reset(seed=0)
+    with pytest.raises(KeyError, match="nope"):
+        env.step(env.action_space.sample())
+
+
+def test_prepare_env_cartpole_relaxes_thresholds():
+    from darb.adapters import prepare_env
+    from darb.adapters.cartpole import CartpoleDarbRewards
+
+    env = prepare_env(gym.make("CartPole-v1"))
+    assert isinstance(env, CartpoleDarbRewards)
+    u: Any = env.unwrapped
+    assert u.x_threshold == 3.0
+    assert prepare_env(env) is env
+
+
+def test_prepare_env_hopper_is_noop():
+    from darb.adapters import prepare_env
+
+    env = gym.make("Hopper-v5")
+    assert prepare_env(env) is env
