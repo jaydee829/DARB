@@ -4,10 +4,10 @@ Question from the author: check the actual values on cartpole to make sure the m
 
 Sources:
 
-- Reference code in `dubins-waypoint`. The constants and gains are in `experiments/darb/utils/reward_balancing.py::cartpole_rewards`. The reward gains are in `config/cartpole/agents/rewards.yml` (angle 0.186, position 0.814). The dynamics are in `dubins_waypoint/core/simulators/cartpole/{platform,simulator,properties}.py`, and the bounds are in `config/cartpole/agents/{standard,swingup}_agent.yml` and `config/cartpole/environment.yml`.
+- Reference code in `dubins-waypoint`. The constants and gains are in `experiments/darb/utils/reward_balancing.py::cartpole_rewards`. The reward gains are in `config/cartpole/agents/rewards.yml` (angle 0.186, position 0.814). At `7b4d5e90`, where they were set, the same file was at `config/agents/cartpole/rewards.yml`; it moved to `config/cartpole/agent/rewards.yml` in `3f902282` and to its current path in `f3b43d10` (both 2023-01-06). The dynamics are in `dubins_waypoint/core/simulators/cartpole/{platform,simulator,properties}.py`. The swing-up experiment loads the friction platform (§4). The bounds are in `config/cartpole/agents/{standard,swingup}_agent.yml` and `config/cartpole/environment.yml`.
 - `dubins-waypoint` git history: commits `caf95c1a`, `e64da259`, `4371fc32` and `08c56158` (2022-11-16 to 2022-12-02), and `7b4d5e90` (2022-12-06).
 - The dissertation PDF. **It has no cartpole DARB section.** The only mention of cartpole is the Episode Parameter Provider example (PDF p. 69, printed p. 45). None of 2.93, 1.97, 0.186 or 0.814 appears in it. The numbers checked here exist only in the code and the config.
-- This repo: `src/darb/adapters/cartpole.py` (the Gymnasium port of the two rewards) and `studies/cartpole_check.py`, which regenerates every number below in about 30 s: `uv run python studies/cartpole_check.py`.
+- This repo: `src/darb/adapters/cartpole.py` (the Gymnasium port of the two rewards) and `studies/cartpole_check.py`, which regenerates every number below in well under a minute: `uv run python studies/cartpole_check.py`.
 
 The rewards, as configured in `rewards.yml` from commit `08c56158` on:
 
@@ -51,6 +51,8 @@ All candidates use the cartpole equations: m_c = 1.0, m_p = 0.1, half-length l =
 |---|---|---|
 | Fixed-pivot free fall, 0° to 45° (√(3g(1−cos θ)/(2l))) | 2.934 / 2.936 / 2.938 (g = 9.8 / 9.81 / 9.82) | **2.93** |
 | Free-cart free fall, 0° to 45° (momentum conserved, Gym's 4/3 − m_p cos²θ/m_t inertia) | 2.986 / 2.987 / 2.989 | no |
+| The same unforced free-cart fall under the platform's own τ = 0.02 Euler steps (θ₀ = 0.001 / 0.01 / 0.05, g = 9.81) | 3.100 / 3.123 / 3.128 | no |
+| 2.93 · 2/3 (checked by the reviewer) | 1.953 | no (for 1.97) |
 | Fixed-pivot free fall, 0° to 30° | 1.985 / 1.986 / 1.987 | no (this is an angular rate, not a cart speed, and it rounds to 1.99) |
 | Free-cart free fall, 0° to 30° | 2.037–2.040 | no |
 | Constant ±10 N push from rest until \|θ\| reaches 12° / 30° / 45° (θ₀ ∈ {0, ±0.05}): max \|ẋ\| | 1.57–2.15 / 2.54–2.92 / 3.09–3.46 | no |
@@ -94,12 +96,13 @@ The cartpole configs do not use `GradBalancedReward`. It appears in the table on
 | Force | ±10 N: discrete (standard agent) or continuous Box [−10, 10] (swing-up agent) | ±10 N, discrete only |
 | τ | 0.02 (frame_rate 50) | 0.02 |
 | Integrator | explicit Euler, positions updated from old velocities | same |
+| Friction | **Swing-up (the 45° / 3 m case the gains were set for) uses the friction platform.** `config/cartpole/experiments/swingup.yml` loads `platform_friction.yml` (`name: CARTPOLE_W_FRICTION`), and `simulator.py:45-46` then builds `CartpoleWithFrictionPlatform`. That platform has Coulomb cart friction μ_c = 5e‑4, pole friction μ_p = 2e‑6, and switches the sign of the normal force. The same chain held at `7b4d5e90` (`config/platforms/swingup_cartpole.yml`). The standard experiment uses the frictionless `CARTPOLE` platform | none |
 | Angle | wrapped to [−π, π] | not wrapped (irrelevant inside 45°) |
 | Termination | standard 30° / 2.5 m. Swing-up 45° / 3.0 m. Both agents share `rewards.yml` | 12° / 2.4 m by default. **Set to 45° / 3 m here**, matching the script and the swing-up agent |
 | Initial state | x ~ U[−2, 2]. ẋ, θ, θ̇ ~ U[−0.05, 0.05] | all four ~ U[−0.05, 0.05] |
 | Time limit | none in the agent config | 500 steps (TimeLimit). **It never truncated an episode in these runs**: the longest episode was 156 steps (random) and 292 steps (push-toward-lean), so it does not affect the numbers |
 
-The equations of motion are the same. The gravity differences shift 2.93 only in the fourth digit (2.9345 to 2.9375). The initial cart position is the one material difference: the reference spreads x over ±2 m, while Gymnasium starts at about 0. That changes which positions a probe visits, and therefore the observed range of f_x.
+Apart from friction in the swing-up case, the equations of motion are the same. The friction is negligible here. The cart friction force is about μ_c·N ≈ 5e‑4 × 10.8 N = 5.4e‑3 N, or 0.05 % of the 10 N push. The pole term μ_p·θ̇/(m_p·l) is 4e‑5·θ̇ rad/s². In a simulation of the friction platform's equations, a constant ±10 N push to 45° gives max \|θ̇\| = 5.995 vs 5.998 without friction, and max \|ẋ\| = 3.455 vs 3.457. That leaves k_c unchanged to three decimals. 2.93 itself is a continuous, force-free, fixed-cart value, so friction does not enter it. Unforced Euler falls differ by up to 4 % with and without friction (2.99–3.14 vs 3.10–3.13). That spread comes from where the step that crosses 45° lands, not from the friction force. The gravity differences shift 2.93 only in the fourth digit (2.9345 to 2.9375). The initial cart position is the one material difference: the reference spreads x over ±2 m, while Gymnasium starts at about 0. That changes which positions a probe visits, and therefore the observed range of f_x.
 
 ## 5. Empirical check
 
@@ -126,7 +129,7 @@ The observed f_θ range exceeds the analytic 0.1464 because termination is check
 
 ## 6. Discrepancies, stated plainly
 
-1. **2.93 is not the maximum pole rate of the system the gains were used on.** It is the force-free, fixed-pivot fall rate to 45°. Under the same equations with ±10 N, rates of 5.3–6.0 rad/s occur (random policy, constant push). The conditions under which 2.93 holds are: no applied force, cart held still, start at rest upright, stop at 45°, g ≈ 9.8.
+1. **2.93 is not the maximum pole rate of the system the gains were used on.** It is the force-free, fixed-pivot fall rate to 45°. Under the same equations with ±10 N, rates of 5.3–6.0 rad/s occur (random policy, constant push). The conditions under which 2.93 holds are: no applied force, cart held still, start at rest upright, stop at 45°, g ≈ 9.8, continuous time. Even unforced, letting the cart move gives 2.986–2.989, and the platform's own τ = 0.02 Euler integration gives 3.10–3.13. So 2.93 is the idealized cart-fixed, continuous-time value.
 2. **1.97 could not be reconstructed.** Every analytic candidate I tried failed (§2.2), and the repo holds no source. Measured max \|ẋ\| is 3.3–4.6 (random) or 9.4–10.7 (push-toward-lean). The p99 under random actions (2.0–2.2) is the only measured value near 1.97. That may be a coincidence.
 3. **The angle term in the 0.186 computation drops ∂f/∂θ.** It is a leftover from `7b4d5e90`, which removed the sigmoid derivative after the angle reward had become a cosine. The cosine's slope is at most 0.5, or 0.354 inside ±45°. Including it moves k_c from (0.186, 0.814) to (0.314, 0.686) under the same state-range convention.
 4. **The 0.186 computation uses state-range normalization, not Eq. 15.** Under Eq. 15 with the same constants, k_c,angle = 0.208–0.271. This is the same convention issue as theory_check #1.

@@ -1,6 +1,6 @@
 """Regenerates the numbers in docs/cartpole_check.md (analytic and empirical cartpole DARB check).
 
-Run with ``uv run python studies/cartpole_check.py``. Takes about a minute on one CPU.
+Run with ``uv run python studies/cartpole_check.py``. Takes well under a minute on one CPU.
 """
 
 from __future__ import annotations
