@@ -30,4 +30,5 @@ def get_components(env: gym.Env) -> list[ComponentSpec]:
 
 
 from darb.adapters import cartpole as _cartpole  # noqa: F401  (registers the cartpole adapter)
+from darb.adapters import highway as _highway  # noqa: F401  (registers the highway-env adapter)
 from darb.adapters import mujoco as _mujoco  # noqa: F401  (registers MuJoCo adapters)

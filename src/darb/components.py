@@ -37,13 +37,22 @@ class ComponentRewardWrapper(gym.Wrapper):
         specs: The component specifications in use.
     """
 
-    def __init__(self, env: gym.Env, specs: Sequence[ComponentSpec] | None = None, check_atol: float = 1e-6) -> None:
+    def __init__(
+        self,
+        env: gym.Env,
+        specs: Sequence[ComponentSpec] | None = None,
+        check_atol: float = 1e-6,
+        gate_key: str | None = None,
+    ) -> None:
         """Wraps ``env``.
 
         Args:
             env: Environment whose ``info`` carries weighted components.
             specs: Component specs; looked up with ``get_components`` when None.
             check_atol: Tolerance for the reward reconstruction check.
+            gate_key: Optional ``info`` key holding a multiplicative gate ``g`` (e.g. highway-env's on-road flag).
+                When set, the env reward is ``g * sum(w_i f_i)``, ``info["darb_gate"]`` records ``g``, and
+                ``darb_components`` still reports the ungated ``f_i``.
 
         Raises:
             ValueError: If a component weight is zero, since ``f`` is then unrecoverable from ``info``.
@@ -59,6 +68,7 @@ class ComponentRewardWrapper(gym.Wrapper):
             if s.weight == 0:
                 raise ValueError(f"component {s.name!r} has weight 0, so its unweighted value cannot be recovered")
         self._atol = check_atol
+        self._gate_key = gate_key
 
     def step(self, action: Any) -> tuple[Any, SupportsFloat, bool, bool, dict[str, Any]]:
         """Steps the env and attaches unweighted components to ``info``.
@@ -68,10 +78,13 @@ class ComponentRewardWrapper(gym.Wrapper):
         """
         obs, reward, terminated, truncated, info = self.env.step(action)
         f = {s.name: float(info[s.info_key]) / s.weight for s in self.specs}
-        recon = sum(s.weight * f[s.name] for s in self.specs)
+        gate = float(info[self._gate_key]) if self._gate_key is not None else 1.0
+        recon = gate * sum(s.weight * f[s.name] for s in self.specs)
         if abs(recon - float(reward)) > self._atol:
             raise ComponentMismatchError(f"components sum to {recon} but env reward is {reward}")
         info["darb_components"] = f
+        if self._gate_key is not None:
+            info["darb_gate"] = gate
         return obs, reward, terminated, truncated, info
 
 
@@ -102,5 +115,6 @@ class ReweightWrapper(gym.Wrapper):
         """Steps the env and returns the reweighted reward."""
         obs, _, terminated, truncated, info = self.env.step(action)
         f = info["darb_components"]
-        reward = sum(w * f[name] for name, w in self._weights.items())
+        # The gate is outside the balance and must scale every arm identically.
+        reward = info.get("darb_gate", 1.0) * sum(w * f[name] for name, w in self._weights.items())
         return obs, reward, terminated, truncated, info
