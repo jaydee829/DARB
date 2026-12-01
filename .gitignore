@@ -1,0 +1,3 @@
+.venv/
+studies/*/data/
+__pycache__/
