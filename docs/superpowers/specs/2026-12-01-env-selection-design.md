@@ -42,6 +42,7 @@ reputation alone.
 - Throwaway analysis code, or results that cannot be regenerated from the repo.
 - Picking a family where DARB has nothing to balance (components with near-identical
   controllability → `k_c` ≈ uniform) or where reward components can't be separated.
+- Copying code from `dubins-rl` into this repo.
 
 ## Constraints
 
@@ -176,6 +177,8 @@ number before seeing samples. Instead:
 
 - Sparse/dense combination: balance sparse and dense groups independently, then prioritize
   between the groups and sum (user's suggestion).
+- Experiment tracking (e.g. MLflow) for the multi-seed research runs; the provenance sidecars here
+  are designed so results can be logged to a tracker later (user raised; future spec).
 - Modifying benchmark rewards to add components and produce more complex behaviors (user is open
   to this once the defaults are analyzed).
 
