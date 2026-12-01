@@ -18,12 +18,13 @@ reputation alone.
 1. A ranked recommendation of environment family/families, with a written report.
 2. Measured, per-environment evidence for each finalist: empirical per-component reward
    gradient statistics, resulting `k_c`, and whether reweighting changes learning.
-3. **Implied-priority analysis** (user's request): for environments that ship with hand-tuned
-   default reward weights (e.g. Gymnasium MuJoCo v5), compare those defaults with DARB's
-   `k_c`. Because DARB gives `k ∝ k_p · k_c`, the defaults imply a priority
-   `k_p,implied ∝ k_default / k_c` (normalized to sum to 1). Report it per environment. This
-   indicates (a) how much hand-tuning DARB could have saved, and (b) what designers effectively
-   prioritized, which may generalize across environments.
+3. **Implied-priority analysis** (user's framing): treat the environment's hand-tuned weights
+   `k_gym` as if they were `k_p · k_c`, so `k_gym / k_c` reveals the designer's hidden priority
+   `k_p`. Implied `k_p ≈ 1` for every component means the hand-tuning landed close to what DARB
+   gives out of the gate (tuning time DARB could have saved). `k_p ≠ 1` exposes hidden
+   prioritization: how much of the hand weighting was really compensating for controllability
+   and how much was choosing one objective over another, which is the separation DARB provides.
+   Exact formula and units: see Component-handling rules.
 4. Code that is **kept, tested, and reusable**: the component-reward wrapper, the empirical
    gradient probe, and the DARB math become the start of the research package; the study is a
    re-runnable consumer of it.
@@ -41,7 +42,6 @@ reputation alone.
 - Throwaway analysis code, or results that cannot be regenerated from the repo.
 - Picking a family where DARB has nothing to balance (components with near-identical
   controllability → `k_c` ≈ uniform) or where reward components can't be separated.
-- Copying code from `dubins-rl` (Distribution C) or CUI-marked CoRL configs into this repo.
 
 ## Constraints
 
@@ -49,10 +49,13 @@ reputation alone.
 - Gymnasium API; candidate packages must be maintained, permissively licensed, installable via uv.
 - RL library: **Stable-Baselines3** (user decision; active — 2.9.0, Jun 2026; adds PyTorch).
   Revisit if stage 2 needs training-loop changes SB3 can't express via callbacks/wrappers.
-- DARB math is **reimplemented from the dissertation equations** (Eqs. 13, 15/21d), not
-  copied from `dubins-waypoint` (whose files carry AFRL distribution headers). The reference
-  repo's tests are used as a behavioral spec, notably the §3.4.2 oracle
-  `k_ψ = 291.57, k_d = 68.43`.
+- The dissertation and the `dubins-waypoint` code are Distribution Statement A (public
+  release); CoRL is public at https://github.com/act3-ace/CoRL. The AFRL headers in the old code
+  are leftovers. **Reuse the existing DARB code** (`experiments/darb/utils/reward_balancing.py`
+  and its tests), but **check it against the dissertation theory** (§3.4, Eqs. 13, 15/21d, worked
+  example §3.4.2: `k_ψ = 291.57, k_d = 68.43`) and report any discrepancy to the user rather than
+  silently fixing it. Still no CoRL dependency: the CoRL-coupled wrapper (`reward_balancer.py`)
+  is a reference, not something to import.
 
 ## Approaches considered
 
@@ -98,10 +101,14 @@ For each finalist environment (a few tasks per family, e.g. Hopper/Walker2d/Ant/
   trained SB3 policy, since state visitation differs and DARB cares about achievable change.
 - **P3 Weights.** From P2, compute `w_i`, `k_c`, and DARB gains (`k_p = 1`), and the implied
   `k_p` from the default weights. Report how sensitive these are to the statistic chosen.
-- **P4 Reweighting sensitivity.** Short SB3 training (few seeds, small budget) under default,
-  equal, and DARB (`k_p = 1`) weights, scored on a common yardstick: the environment's
-  default-weighted return (and any task success metric). Purpose: does reweighting move
-  learning at all — not a DARB-wins claim.
+- **P4 Reweighting sensitivity.** Short SB3 training (few seeds, small budget) under three
+  weightings of the balanced components: (1) the environment's default `k_gym`; (2) all weights
+  overwritten to 1 (the dissertation's "Naive"); (3) DARB with `k_p = 1`. Excluded sparse terms
+  (e.g. `reward_survive`) keep their default weight in all three arms (my call). All arms are
+  scored on a common yardstick: the environment's default-weighted return (and any task success
+  metric). Purpose: does reweighting move learning at all, not a DARB-wins claim. SB3 reward
+  normalization (`VecNormalize`) is applied identically in all arms so only weight *ratios*
+  differ, not overall reward scale (my call).
 
 ### Code layout and recomputability
 
@@ -117,35 +124,53 @@ For each finalist environment (a few tasks per family, e.g. Hopper/Walker2d/Ant/
 
 ### Component-handling rules
 
-- **Sparse / constant-while-alive terms are excluded from `k_c`** (user decision). Combining
-  sparse and dense rewards is an open DARB research question (`docs/sparse_dense_darb.md` in the
-  reference repo). In MuJoCo v5 locomotion the only such term is `reward_survive`
-  (healthy_reward); other families may have more (e.g. highway-env collision). Apply the same
-  rule everywhere, and list the excluded terms per environment in the report. So Hopper,
-  Walker2d and HalfCheetah are balanced over two components (forward, ctrl); Ant and Humanoid
-  over three (forward, ctrl, contact).
+- **Sparse terms are not mixed with dense terms** (user decision). Combining sparse and dense
+  rewards is an open DARB research question (`docs/sparse_dense_darb.md` in the reference repo).
+  Dense terms are balanced among themselves. Where an environment has **two or more sparse
+  terms, balance them against each other** too, if their max gradients can be meaningfully
+  defined. Where that isn't feasible (e.g. highway-env collision, which couples steering angle
+  and speed), record why and stick to the dense terms. A lone sparse term (MuJoCo's
+  `reward_survive`) is simply excluded. So Hopper, Walker2d and HalfCheetah are balanced over
+  two dense components (forward, ctrl); Ant and Humanoid over three (forward, ctrl, contact).
+  The report lists every sparse term per environment and how it was treated.
 - **Action-dependent terms (control cost) are measured as-is** (user decision). They are fully
   controllable, so DARB giving them the least weight is the intended result. This matches
   classical control, where feedback gains are kept below 1 to avoid destabilizing the system.
-- **Implied priority uses range-normalized units** (my call): DARB gains multiply
-  range-normalized `f_i` while default weights multiply raw `f_i`, so
-  `k_p,implied ∝ k_default,i · range(f_i) / k_c,i`, normalized to sum to 1. The range of
-  unbounded components (forward velocity) comes from the trained policy's rollouts; the report
-  shows sensitivity to that choice.
+- **Implied priority, with a unit correction** (my call). In the dissertation every reward
+  function `f_i` was already on a unit scale (sigmoids on [0, 1]), so `k` multiplied
+  comparably-scaled terms. Gym's weights multiply *raw* terms (forward velocity in m/s, control
+  cost in squared action units), so `k_gym,i` folds in each term's scale as well. The comparable
+  form is `k_p,implied,i ∝ k_gym,i · range(f_i) / k_c,i`. It is the user's `k_gym / k_c` once
+  each term is expressed on DARB's normalized scale. It is normalized so its mean is 1, so
+  "all ≈ 1" reads as "DARB-equivalent". The range of unbounded components (forward velocity)
+  comes from the trained policy's rollouts; the report shows sensitivity to that choice and
+  also reports the uncorrected `k_gym / k_c` for comparison.
 - **P4's DARB weights use the trained-policy statistics** (my call).
 
 ### Probe validation on cartpole (my call)
 
-Run the P2 probe on a cartpole with the reference's angle/position reward components and compare
-the empirical max gradients with the reference's analytic values (angle 2.93, position 1.97).
-This is a cheap end-to-end check that the probe measures what DARB means. It is not a candidate
-environment.
+Two checks (user request: verify the cartpole math):
+1. **Analytic check.** Re-derive the reference's cartpole max gradients (angle 2.93, position
+   1.97, and the `sigmoid_derivative` factor on position) from Gymnasium CartPole's dynamics and
+   the reward definitions, and compare them with the dissertation and `cartpole_rewards()` in
+   `reward_balancing.py`.
+2. **Empirical check.** Run the P2 probe on cartpole with the same angle/position components
+   and compare the measured max gradients with the analytic values.
+
+Report agreement or discrepancies to the user before building on them. If the derivation can't
+be reconstructed (e.g. the reward definitions or assumptions behind 2.93 can't be found), stop
+and ask rather than guess. Cartpole is a validation case, not a candidate environment.
 
 ### Decision rule (my call)
 
-A family "has something to balance" if `max k_c / min k_c ≥ 1.5` on its tasks. A null P4 result
-(reweighting doesn't move learning) lowers a family's ranking but doesn't disqualify it. Desk
-criteria break ties.
+No fixed `k_c`-spread threshold: the user judged 1.5× likely too large, and it's hard to set a
+number before seeing samples. Instead:
+- Report `max k_c / min k_c` per task with bootstrap confidence intervals across seeds.
+- A task "has something to balance" if that interval excludes 1 (balancing is distinguishable
+  from uniform) **and** P4 shows the weighting moves learning (the difference matters in
+  practice).
+- A null P4 result lowers a family's ranking but doesn't disqualify it. Desk criteria break ties.
+- The report states the observed spreads so a threshold can be chosen with data in hand.
 
 ## Follow-ups (out of scope here, recorded so they aren't lost)
 

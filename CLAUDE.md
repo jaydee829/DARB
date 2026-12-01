@@ -7,7 +7,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 Research repo for **DARB (Dynamics-Aware Reward Balancing)**, moving it off the CoRL/Ray-RLlib stack and onto
 standard, widely used RL tooling (Gymnasium environments and wrappers, plus standard algorithm libraries) so the
 results reach a wider research audience. **Do not add a CoRL dependency.** CoRL code in the reference repo is a
-spec to port, not something to import.
+spec to port, not something to import. The dissertation and `dubins-waypoint` code are Distribution Statement A
+(public release) and CoRL is public (https://github.com/act3-ace/CoRL); the AFRL/CUI headers in the old code are
+stale. Reusing that code is fine, but check DARB code against the dissertation theory and report discrepancies to
+the user rather than silently fixing them.
 
 Planned stages:
 1. **Simulator selection + faithful port.** Pick an open-source simulator / Gymnasium environment that can host
