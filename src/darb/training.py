@@ -20,6 +20,7 @@ from stable_baselines3.common.vec_env import DummyVecEnv, VecNormalize
 
 from darb.adapters import prepare_env
 from darb.components import ComponentRewardWrapper, ReweightWrapper
+from darb.provenance import git_state
 
 # Env ids registered by importing a third-party package rather than by gymnasium itself.
 _ENV_MODULES = {"highway": "highway_env"}
@@ -82,6 +83,7 @@ def train_ppo(
     n_envs: int = 4,
     env_kwargs: Mapping[str, Any] | None = None,
     ppo_kwargs: Mapping[str, Any] | None = None,
+    metadata: Mapping[str, Any] | None = None,
 ) -> Path:
     """Trains PPO under ``VecNormalize`` and saves the model and normalization stats.
 
@@ -94,6 +96,7 @@ def train_ppo(
         n_envs: Number of environments in the ``DummyVecEnv``.
         env_kwargs: Passed to ``gym.make``; recorded so the yardstick env matches.
         ppo_kwargs: Extra ``PPO`` keyword arguments (hyperparameters). ``gamma`` is also used by VecNormalize.
+        metadata: Extra JSON-serializable entries for ``run.json`` (e.g. a settings fingerprint, config hash).
 
     Returns:
         ``out_dir``.
@@ -118,6 +121,8 @@ def train_ppo(
         "n_envs": n_envs,
         "env_kwargs": env_kwargs,
         "ppo_kwargs": ppo_kwargs,
+        "git_sha": git_state()[0],
+        **dict(metadata or {}),
     }
     (out_dir / RUN_INFO).write_text(json.dumps(info, indent=2, sort_keys=True) + "\n")
     venv.close()

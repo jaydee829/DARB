@@ -37,7 +37,11 @@ def test_yardstick_ignores_reweighting_and_normalization(hopper_run):
 
 
 def test_train_ppo_saves_artifacts(hopper_run):
+    import json
+
     assert (hopper_run / "model.zip").is_file() and (hopper_run / "vecnormalize.pkl").is_file()
+    info = json.loads((hopper_run / "run.json").read_text())
+    assert len(info["git_sha"]) == 40 and info["weights"] == {"forward": 5.0, "ctrl": 5.0}
 
 
 def test_load_policy_applies_saved_obs_normalization(hopper_run):

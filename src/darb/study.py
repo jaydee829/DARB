@@ -1,8 +1,9 @@
 """Seed aggregation, spread bootstrap and P4 arm weights for DARB studies.
 
-Probe seeds are combined by averaging each component's ``w_i`` (and observed range) across seeds, then
-balancing. ``k_c`` is not linear in ``w``, so this is not the same as averaging per-seed ``k_c``; averaging ``w``
-keeps the aggregate a valid DARB input. The bootstrap resamples whole seeds and repeats that aggregation.
+Probe seeds are combined by averaging each component's ``w_i`` (and range) across seeds, then balancing. ``k_c``
+is not linear in ``w``, so this is not the same as averaging per-seed ``k_c``; averaging ``w`` keeps the aggregate
+a valid DARB input. The bootstrap resamples independent units (seeds, or the trained policies that several probe
+seeds share) and repeats that aggregation.
 """
 
 from __future__ import annotations
@@ -52,32 +53,53 @@ def kc_spread(k_c: Mapping[str, float]) -> float:
     return max(k_c.values()) / lo if lo > 0 else float("inf")
 
 
+EXCLUDES_ONE_TOL = 1e-6
+"""``ci_excludes_1`` requires ``ci_low > 1 + EXCLUDES_ONE_TOL``, so float noise on a uniform split never counts."""
+
+
+def _bootstrap_spreads(
+    w_per_seed: Sequence[Mapping[str, float]],
+    n_resamples: int,
+    rng_seed: int,
+    groups: Sequence[int] | None = None,
+) -> np.ndarray:
+    keys = list(w_per_seed[0])
+    w = np.array([[ws[k] for k in keys] for ws in w_per_seed], dtype=float)
+    n = w.shape[1]
+    labels = np.arange(len(w)) if groups is None else np.asarray(groups)
+    units = np.unique(labels)
+    # Resample whole units (policies); a resample's w is the mean over every seed in the drawn units.
+    sums = np.array([w[labels == u].sum(axis=0) for u in units])
+    counts = np.array([np.sum(labels == u) for u in units], dtype=float)
+    idx = np.random.default_rng(rng_seed).integers(0, len(units), size=(n_resamples, len(units)))
+    wm = sums[idx].sum(axis=1) / counts[idx].sum(axis=1)[:, None]
+    k_c = (1 - wm / wm.sum(axis=1, keepdims=True)) / (n - 1)
+    with np.errstate(divide="ignore"):
+        return k_c.max(axis=1) / k_c.min(axis=1)
+
+
 def bootstrap_kc_spread(
     w_per_seed: Sequence[Mapping[str, float]],
     n_resamples: int,
     rng_seed: int,
     ci: float = 0.95,
+    groups: Sequence[int] | None = None,
 ) -> tuple[float, float]:
-    """Percentile bootstrap CI of ``max k_c / min k_c``, resampling seeds with replacement.
+    """Percentile bootstrap CI of ``max k_c / min k_c``, resampling independent units with replacement.
 
     Args:
         w_per_seed: Per-seed DARB weights ``w``, all with the same keys.
         n_resamples: Number of bootstrap resamples.
         rng_seed: Seed for the resampling RNG, so the interval is reproducible.
         ci: Coverage of the interval.
+        groups: Unit label per seed. Seeds sharing a label (e.g. probes of the same trained policy) are not
+            independent and are resampled together. Each seed is its own unit when None.
 
     Returns:
         ``(low, high)`` percentiles of the resampled spread; ``high`` is inf when enough resamples leave a
         component with ``k_c = 0``.
     """
-    keys = list(w_per_seed[0])
-    w = np.array([[ws[k] for k in keys] for ws in w_per_seed], dtype=float)
-    n_seeds, n = w.shape
-    idx = np.random.default_rng(rng_seed).integers(0, n_seeds, size=(n_resamples, n_seeds))
-    wm = w[idx].mean(axis=1)
-    k_c = (1 - wm / wm.sum(axis=1, keepdims=True)) / (n - 1)
-    with np.errstate(divide="ignore"):
-        spread = k_c.max(axis=1) / k_c.min(axis=1)
+    spread = _bootstrap_spreads(w_per_seed, n_resamples, rng_seed, groups)
     tail = (1 - ci) / 2 * 100
     # A resample where one component never changes has k_c = 0 and an infinite spread. Order-statistic
     # percentiles keep that as inf; interpolating ones would turn it into NaN.
@@ -85,7 +107,15 @@ def bootstrap_kc_spread(
     return float(lo), float(hi)
 
 
-def darb_arm_weights(k_gym: Mapping[str, float], k_c: Mapping[str, float], ranges: Mapping[str, float]) -> dict:
+def _darb_raw(k_gym: Mapping[str, float], k_c: Mapping[str, float], ranges: Mapping[str, float]) -> dict:
+    big_k = sum(k_gym[c] * ranges[c] for c in k_c)
+    k = calculate_gain(big_k, k_c)
+    return {c: float(k[c] / ranges[c]) for c in k_c}
+
+
+def darb_arm_weights(
+    k_gym: Mapping[str, float], k_c: Mapping[str, float], ranges: Mapping[str, float], label: str = ""
+) -> dict[str, float]:
     """Raw env weights for the DARB arm (``k_p = 1``).
 
     DARB gains act on range-normalized components, so the raw multiplier is ``k_i / range(f_i)``. Setting
@@ -94,19 +124,33 @@ def darb_arm_weights(k_gym: Mapping[str, float], k_c: Mapping[str, float], range
     Args:
         k_gym: Default env weights of the dense components.
         k_c: Controllability gains for the same components.
-        ranges: Observed range of each component.
+        ranges: Range of each component.
+        label: Context (task, statistic) for error messages.
 
     Returns:
         Raw weight per dense component.
+
+    Raises:
+        ValueError: If a weight is zero or non-finite. A zero weight silently drops the component from the
+            arm's reward, which is a degenerate arm rather than a DARB weighting.
     """
-    big_k = sum(k_gym[c] * ranges[c] for c in k_c)
-    k = calculate_gain(big_k, k_c)
-    return {c: float(k[c] / ranges[c]) for c in k_c}
+    raw = _darb_raw(k_gym, k_c, ranges)
+    bad = [c for c, v in raw.items() if v == 0 or not np.isfinite(v)]
+    if bad:
+        detail = ", ".join(f"{c!r}: weight {raw[c]}, k_c {k_c[c]}" for c in bad)
+        raise ValueError(f"degenerate DARB arm for {label or 'task'} ({detail}); not training it")
+    return raw
 
 
 def equal_arm_weights(dense: Sequence[str]) -> dict[str, float]:
     """The dissertation's "Naive" arm: every dense weight set to 1."""
     return {c: 1.0 for c in dense}
+
+
+def _implied(k_gym: Mapping[str, float], k_c: Mapping[str, float], ranges: Mapping[str, float] | None) -> dict:
+    if any(v == 0 for v in k_c.values()):
+        return {c: float("nan") for c in k_gym}
+    return {c: float(v) for c, v in implied_priority(k_gym, k_c, ranges).items()}
 
 
 def weight_rows(
@@ -117,6 +161,7 @@ def weight_rows(
     n_resamples: int,
     rng_seed: int,
     bounds: Mapping[str, tuple[float, float]] | None = None,
+    groups: Sequence[int] | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Builds the P3 table rows for one task, policy and statistic.
 
@@ -128,36 +173,53 @@ def weight_rows(
         n_resamples: Bootstrap resamples for the spread CI.
         rng_seed: Bootstrap RNG seed.
         bounds: Analytic component bounds; observed ranges are used for components without one.
+        groups: Bootstrap unit per probe (see ``bootstrap_kc_spread``).
 
     Returns:
         Per-component rows (``w``, ``k_c``, DARB ``k`` with the arm's ``K``, ``raw_weight``, range and
-        ``range_source``, ``k_gym``,
-        corrected and uncorrected implied priority) and one spread row (``kc_spread``, ``ci_low``, ``ci_high``,
-        ``n_seeds``).
+        ``range_source``, ``k_gym``, corrected and uncorrected implied priority, ``degenerate`` and
+        ``degenerate_reason``) and one spread row (``kc_spread``, ``ci_low``, ``ci_high``, ``ci_excludes_1``,
+        ``n_seeds``, ``n_units``). When some ``k_c`` is 0 the implied priorities are NaN (``k_gym / k_c`` is
+        unbounded) and every row of the group is flagged degenerate.
     """
     dense = list(k_gym)
     agg = seed_mean_darb(probes, dense, stat, half_life, bounds)
-    k_c, ranges = agg["k_c"], agg["range"]
+    k_c, ranges, w = agg["k_c"], agg["range"], agg["w"]
     big_k = sum(k_gym[c] * ranges[c] for c in dense)
     k = calculate_gain(big_k, k_c)
-    raw = darb_arm_weights(k_gym, k_c, ranges)
-    corrected = implied_priority(k_gym, k_c, ranges)
-    uncorrected = implied_priority(k_gym, k_c)
+    raw = _darb_raw(k_gym, k_c, ranges)
+    corrected = _implied(k_gym, k_c, ranges)
+    uncorrected = _implied(k_gym, k_c, None)
+    zero_kc = [c for c in dense if k_c[c] == 0]
+    reason = ""
+    if zero_kc:
+        zero_w = [c for c in dense if w[c] == 0]
+        reason = f"k_c = 0 for {zero_kc}; w = 0 (no change under {stat}) for {zero_w}"
     rows = [
         {
             "component": c,
-            "w": agg["w"][c],
+            "w": w[c],
             "k_c": k_c[c],
             "k": float(k[c]),
             "raw_weight": raw[c],
             "range": ranges[c],
             "range_source": agg["range_source"][c],
             "k_gym": float(k_gym[c]),
-            "implied_corrected": float(corrected[c]),
-            "implied_uncorrected": float(uncorrected[c]),
+            "implied_corrected": corrected[c],
+            "implied_uncorrected": uncorrected[c],
+            "degenerate": bool(zero_kc),
+            "degenerate_reason": reason,
         }
         for c in dense
     ]
-    lo, hi = bootstrap_kc_spread(agg["w_per_seed"], n_resamples, rng_seed)
-    spread = {"kc_spread": kc_spread(k_c), "ci_low": lo, "ci_high": hi, "n_seeds": len(probes)}
+    lo, hi = bootstrap_kc_spread(agg["w_per_seed"], n_resamples, rng_seed, groups=groups)
+    n_units = len(probes) if groups is None else len(set(groups))
+    spread = {
+        "kc_spread": kc_spread(k_c),
+        "ci_low": lo,
+        "ci_high": hi,
+        "ci_excludes_1": bool(lo > 1 + EXCLUDES_ONE_TOL),
+        "n_seeds": len(probes),
+        "n_units": n_units,
+    }
     return rows, spread

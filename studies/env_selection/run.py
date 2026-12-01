@@ -3,13 +3,16 @@
 Usage: ``uv run python studies/env_selection/run.py <command> --config studies/env_selection/config.yaml``.
 
 Commands run in this order under ``all``: ``probe-random``, ``train-default``, ``probe-trained``, ``weights``,
-``train-arms``, ``evaluate``, ``figures``. Each is idempotent: probes, runs and evaluations that already exist
-under ``data_dir`` are reused, and tables and figures are rewritten from them.
+``train-arms``, ``evaluate``, ``figures``. Each is idempotent: probes and runs under ``data_dir`` are reused only
+if the settings they were made with (stored beside them) match the current config, otherwise the command stops
+with ``StaleArtifactError``. Evaluations are recomputed when their settings change. Tables and figures are always
+rewritten.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import shutil
 from collections.abc import Callable, Sequence
@@ -35,6 +38,10 @@ ARMS = ("default", "equal", "darb")
 POLICIES = ("random", "trained")
 # Fixed categorical order (one hue per arm / policy, never cycled).
 COLORS = ("#257de0", "#f47230", "#00b894")
+
+
+class StaleArtifactError(RuntimeError):
+    """An existing probe or run was made with settings that differ from the current config."""
 
 
 @dataclass
@@ -64,17 +71,113 @@ class Study:
         fams = [f.get("package") for f in self.cfg["families"].values()]
         return list(dict.fromkeys([*DEFAULT_PACKAGES, *(p for p in fams if p)]))
 
+    def config_sha256(self) -> str:
+        return hashlib.sha256(self.config_path.read_bytes()).hexdigest()
+
     def table(self, df: pd.DataFrame, name: str) -> None:
         write_table(df, self.results / f"{name}.csv", self.config_path, self.packages())
 
 
 def load_study(config_path: Path) -> Study:
-    """Reads the config; relative paths resolve against the config file's directory."""
+    """Reads the config; relative paths resolve against the config file's directory.
+
+    Raises:
+        ValueError: If a task's probe seeds are not a multiple of its train seeds. Trained probes cycle over the
+            training policies and the bootstrap resamples policies, so every policy needs the same probe count.
+    """
     config_path = config_path.resolve()
     cfg = yaml.safe_load(config_path.read_text())
     base = config_path.parent
     tasks = {tid: dict(t or {}) for fam in cfg["families"].values() for tid, t in fam["tasks"].items()}
-    return Study(cfg, config_path, base / cfg.get("data_dir", "data"), base / cfg.get("results_dir", "results"), tasks)
+    study = Study(cfg, config_path, base / cfg.get("data_dir", "data"), base / cfg.get("results_dir", "results"), tasks)
+    for task in tasks:
+        n_probe, n_train = len(cfg["probe_seeds"]), len(study.param(task, "train_seeds"))
+        if n_probe % n_train:
+            raise ValueError(f"{task}: {n_probe} probe seeds is not a multiple of {n_train} train seeds")
+    return study
+
+
+# ---- settings fingerprints -----------------------------------------------------------------------------------
+
+
+def _norm(d: Any) -> Any:
+    """JSON round trip, so stored and freshly built settings compare equal."""
+    return json.loads(json.dumps(d, sort_keys=True))
+
+
+def settings_path(probe: Path) -> Path:
+    """The settings sidecar stored beside a probe file."""
+    return probe.with_name(probe.name + ".settings.json")
+
+
+def run_settings(study: Study, task: str, arm: str, seed: int, weights: dict | None) -> dict[str, Any]:
+    """Everything a training run's result depends on (the DARB arm's weights included)."""
+    return _norm(
+        {
+            "task": task,
+            "arm": arm,
+            "seed": seed,
+            "weights": weights,
+            "steps": int(study.param(task, "train_timesteps")),
+            "n_envs": int(study.param(task, "n_envs")),
+            "env_kwargs": study.env_kwargs(task),
+            "ppo_kwargs": dict(study.param(task, "ppo_kwargs") or {}),
+        }
+    )
+
+
+def policy_seed(study: Study, task: str, i: int) -> int:
+    """Training seed of the default-arm policy behind trained probe number ``i``."""
+    train_seeds = study.param(task, "train_seeds")
+    return train_seeds[i % len(train_seeds)]
+
+
+def probe_settings(study: Study, task: str, policy: str, i: int) -> dict[str, Any]:
+    """Everything a probe trace depends on; trained probes include their policy run's settings."""
+    d: dict[str, Any] = {
+        "task": task,
+        "policy": policy,
+        "seed": study.cfg["probe_seeds"][i],
+        "n_steps": int(study.param(task, "probe_steps")),
+        "env_kwargs": study.env_kwargs(task),
+    }
+    if policy == "trained":
+        d["deterministic"] = False
+        d["source_run"] = run_settings(study, task, "default", policy_seed(study, task, i), None)
+    return _norm(d)
+
+
+def _check(what: Path, stored: dict[str, Any] | None, expected: dict[str, Any]) -> None:
+    if stored is None:
+        raise StaleArtifactError(
+            f"{what} has no settings record, so it cannot be checked against the config; delete or move it, or use "
+            "a fresh data_dir"
+        )
+    if stored != expected:
+        keys = sorted(k for k in set(stored) | set(expected) if stored.get(k) != expected.get(k))
+        raise StaleArtifactError(
+            f"{what} was made with different settings (differs in {keys}: stored "
+            f"{ {k: stored.get(k) for k in keys} }, config gives { {k: expected.get(k) for k in keys} }); delete or "
+            "move it, or use a fresh data_dir"
+        )
+
+
+def _stored_run_settings(run: Path) -> dict[str, Any] | None:
+    f = run / "run.json"
+    return json.loads(f.read_text()).get("settings") if f.exists() else None
+
+
+def check_run(run: Path, expected: dict[str, Any]) -> None:
+    """Raises ``StaleArtifactError`` unless ``run`` holds a finished run made with ``expected`` settings."""
+    if not (run / "model.zip").exists():
+        raise FileNotFoundError(f"{run} missing; run the training command first")
+    _check(run, _stored_run_settings(run), expected)
+
+
+def check_probe(path: Path, expected: dict[str, Any]) -> None:
+    """Raises ``StaleArtifactError`` unless the probe at ``path`` was made with ``expected`` settings."""
+    sp = settings_path(path)
+    _check(path, json.loads(sp.read_text()) if sp.exists() else None, expected)
 
 
 # ---- job execution -------------------------------------------------------------------------------------------
@@ -82,6 +185,15 @@ def load_study(config_path: Path) -> Study:
 
 def _init_worker(threads: int) -> None:
     torch.set_num_threads(threads)
+
+
+def longest_first(jobs: Sequence[dict[str, Any]], cost: Callable[[dict[str, Any]], float]) -> list[dict[str, Any]]:
+    """Orders jobs by descending estimated cost, so the long ones (highway) don't start last and set the wall time."""
+    return sorted(jobs, key=cost, reverse=True)
+
+
+def _job_cost(study: Study, task: str, steps: int) -> float:
+    return steps * float(study.param(task, "step_cost_s") or 1.0)
 
 
 def run_jobs(fn: Callable[..., Any], jobs: Sequence[dict[str, Any]], study: Study) -> list[Any]:
@@ -96,31 +208,54 @@ def run_jobs(fn: Callable[..., Any], jobs: Sequence[dict[str, Any]], study: Stud
         return [f.result() for f in futures]
 
 
-def _probe_job(task: str, env_kwargs: dict, seed: int, n_steps: int, out: str, policy_run: str | None) -> str:
+def _probe_job(
+    task: str, env_kwargs: dict, seed: int, n_steps: int, out: str, policy_run: str | None, settings: dict
+) -> str:
     env = make_env(task, **env_kwargs)
     # Trained probes sample from the policy: that is the action distribution training explores.
     policy = load_policy(Path(policy_run), deterministic=False, seed=seed) if policy_run else None
     data = collect(component_env(env), n_steps, seed, policy)
-    tmp = Path(out).with_suffix(".tmp.npz")
-    save(data, tmp)
-    tmp.rename(out)
-    return out
-
-
-def _train_job(
-    task: str, weights: dict | None, seed: int, steps: int, out: str, n_envs: int, env_kwargs: dict, ppo_kwargs: dict
-) -> str:
     final = Path(out)
-    tmp = final.with_name(final.name + ".tmp")
-    shutil.rmtree(tmp, ignore_errors=True)
-    train_ppo(task, weights, seed, steps, tmp, n_envs=n_envs, env_kwargs=env_kwargs, ppo_kwargs=ppo_kwargs)
+    tmp = final.with_suffix(".tmp.npz")
+    save(data, tmp)
+    # Settings first: a probe file is only ever visible together with its record.
+    settings_path(final).write_text(json.dumps(settings, indent=2, sort_keys=True) + "\n")
     tmp.rename(final)
     return out
 
 
-def _eval_job(run_dir: str, task: str, n_episodes: int, seed: int) -> dict[str, float]:
-    y = evaluate_yardstick(Path(run_dir), task, n_episodes, seed)
-    y["seed"] = float(seed)
+def _train_job(
+    task: str,
+    weights: dict | None,
+    seed: int,
+    steps: int,
+    out: str,
+    n_envs: int,
+    env_kwargs: dict,
+    ppo_kwargs: dict,
+    metadata: dict,
+) -> str:
+    final = Path(out)
+    tmp = final.with_name(final.name + ".tmp")
+    shutil.rmtree(tmp, ignore_errors=True)
+    train_ppo(
+        task,
+        weights,
+        seed,
+        steps,
+        tmp,
+        n_envs=n_envs,
+        env_kwargs=env_kwargs,
+        ppo_kwargs=ppo_kwargs,
+        metadata=metadata,
+    )
+    tmp.rename(final)
+    return out
+
+
+def _eval_job(run_dir: str, task: str, n_episodes: int, seed: int, settings: dict) -> dict[str, Any]:
+    y: dict[str, Any] = dict(evaluate_yardstick(Path(run_dir), task, n_episodes, seed))
+    y["settings"] = settings
     (Path(run_dir) / "yardstick.json").write_text(json.dumps(y, indent=2, sort_keys=True) + "\n")
     return y
 
@@ -131,30 +266,30 @@ def _eval_job(run_dir: str, task: str, n_episodes: int, seed: int) -> dict[str, 
 def _probe(study: Study, policy: str) -> None:
     jobs = []
     for task in study.tasks:
-        train_seeds = study.param(task, "train_seeds")
         for i, seed in enumerate(study.cfg["probe_seeds"]):
             out = study.probe_path(task, policy, seed)
-            if out.exists():
-                continue
-            out.parent.mkdir(parents=True, exist_ok=True)
+            expected = probe_settings(study, task, policy, i)
             policy_run = None
             if policy == "trained":
-                # Probe seeds cycle over the default-arm training seeds so the spread includes policy variation.
-                run = study.run_dir(task, "default", train_seeds[i % len(train_seeds)])
-                if not (run / "model.zip").exists():
-                    raise FileNotFoundError(f"{run} missing; run train-default first")
+                run = study.run_dir(task, "default", policy_seed(study, task, i))
+                check_run(run, expected["source_run"])
                 policy_run = str(run)
+            if out.exists():
+                check_probe(out, expected)
+                continue
+            out.parent.mkdir(parents=True, exist_ok=True)
             jobs.append(
                 {
                     "task": task,
                     "env_kwargs": study.env_kwargs(task),
                     "seed": seed,
-                    "n_steps": int(study.param(task, "probe_steps")),
+                    "n_steps": expected["n_steps"],
                     "out": str(out),
                     "policy_run": policy_run,
+                    "settings": expected,
                 }
             )
-    run_jobs(_probe_job, jobs, study)
+    run_jobs(_probe_job, longest_first(jobs, lambda j: _job_cost(study, j["task"], j["n_steps"])), study)
 
 
 def cmd_probe_random(study: Study) -> None:
@@ -172,7 +307,9 @@ def _train(study: Study, arms: Sequence[str]) -> None:
         for arm in arms:
             for seed in study.param(task, "train_seeds"):
                 out = study.run_dir(task, arm, seed)
-                if (out / "model.zip").exists():
+                expected = run_settings(study, task, arm, seed, weights[arm])
+                if out.exists():
+                    check_run(out, expected)
                     continue
                 out.parent.mkdir(parents=True, exist_ok=True)
                 jobs.append(
@@ -180,14 +317,15 @@ def _train(study: Study, arms: Sequence[str]) -> None:
                         "task": task,
                         "weights": weights[arm],
                         "seed": seed,
-                        "steps": int(study.param(task, "train_timesteps")),
+                        "steps": expected["steps"],
                         "out": str(out),
-                        "n_envs": int(study.param(task, "n_envs")),
-                        "env_kwargs": study.env_kwargs(task),
-                        "ppo_kwargs": dict(study.param(task, "ppo_kwargs") or {}),
+                        "n_envs": expected["n_envs"],
+                        "env_kwargs": expected["env_kwargs"],
+                        "ppo_kwargs": expected["ppo_kwargs"],
+                        "metadata": {"settings": expected, "config_sha256": study.config_sha256()},
                     }
                 )
-    run_jobs(_train_job, jobs, study)
+    run_jobs(_train_job, longest_first(jobs, lambda j: _job_cost(study, j["task"], j["steps"])), study)
 
 
 def cmd_train_default(study: Study) -> None:
@@ -207,24 +345,40 @@ def _bounds(specs: Sequence[Any]) -> dict[str, tuple[float, float]]:
 
 
 def _load_probes(study: Study, task: str, policy: str) -> list:
-    return [load(study.probe_path(task, policy, s)) for s in study.cfg["probe_seeds"]]
+    """Loads a task's probes, refusing any made with settings other than the config's."""
+    probes = []
+    for i, seed in enumerate(study.cfg["probe_seeds"]):
+        path = study.probe_path(task, policy, seed)
+        if not path.exists():
+            raise FileNotFoundError(f"{path} missing; run probe-{policy} first")
+        check_probe(path, probe_settings(study, task, policy, i))
+        probes.append(load(path))
+    return probes
+
+
+def _groups(study: Study, task: str, policy: str) -> list[int] | None:
+    """Bootstrap units: trained probes of one policy are resampled together; random probes are independent."""
+    if policy != "trained":
+        return None
+    return [policy_seed(study, task, i) for i in range(len(study.cfg["probe_seeds"]))]
 
 
 def arm_weights(study: Study, task: str) -> dict[str, dict[str, float] | None]:
-    """P4 dense weights per arm. Default is None (env reward untouched); DARB uses trained-policy statistics."""
+    """P4 dense weights per arm. Default is None (env reward untouched); DARB uses trained-policy statistics.
+
+    Raises:
+        ValueError: If the DARB arm would be degenerate (a zero or non-finite weight).
+    """
     dense = [s for s in _specs(study, task) if s.kind == "dense"]
     k_gym = {s.name: s.weight for s in dense}
+    stat = study.cfg["arm_stat"]
     agg = seed_mean_darb(
-        _load_probes(study, task, "trained"),
-        list(k_gym),
-        study.cfg["arm_stat"],
-        int(study.param(task, "half_life")),
-        _bounds(dense),
+        _load_probes(study, task, "trained"), list(k_gym), stat, int(study.param(task, "half_life")), _bounds(dense)
     )
     return {
         "default": None,
         "equal": equal_arm_weights(list(k_gym)),
-        "darb": darb_arm_weights(k_gym, agg["k_c"], agg["range"]),
+        "darb": darb_arm_weights(k_gym, agg["k_c"], agg["range"], label=f"{task}/{stat} (trained probes)"),
     }
 
 
@@ -263,17 +417,11 @@ def cmd_weights(study: Study) -> None:
                     int(study.cfg["bootstrap_resamples"]),
                     int(study.cfg["bootstrap_seed"]),
                     bounds=_bounds(specs),
+                    groups=_groups(study, task, policy),
                 )
                 rows += [{"task": task, "policy": policy, "stat": stat, **r} for r in comp_rows]
-                spreads.append(
-                    {
-                        "task": task,
-                        "policy": policy,
-                        "stat": stat,
-                        **spread,
-                        "ci_excludes_1": bool(spread["ci_low"] > 1.0),
-                    }
-                )
+                unit = "policy" if policy == "trained" else "seed"
+                spreads.append({"task": task, "policy": policy, "stat": stat, **spread, "bootstrap_unit": unit})
         arms = arm_weights(study, task)
         for arm, w in arms.items():
             for s in specs:
@@ -287,20 +435,36 @@ def cmd_weights(study: Study) -> None:
 
 def cmd_evaluate(study: Study) -> None:
     jobs, cached = [], {}
-    n_ep, eval_seed = int(study.cfg["eval_episodes"]), int(study.cfg["eval_seed"])
+    eval_seed = int(study.cfg["eval_seed"])
     for task in study.tasks:
+        n_ep = int(study.param(task, "eval_episodes"))
+        weights = arm_weights(study, task)
         for arm in ARMS:
             for seed in study.param(task, "train_seeds"):
                 run = study.run_dir(task, arm, seed)
+                rs = run_settings(study, task, arm, seed, weights[arm])
+                check_run(run, rs)
+                settings = _norm({"run": rs, "n_episodes": n_ep, "seed": eval_seed})
                 f = run / "yardstick.json"
                 if f.exists():
                     y = json.loads(f.read_text())
-                    if y.get("n_episodes") == n_ep and y.get("seed") == eval_seed:
+                    # Evaluations are cheap and nothing downstream reuses them, so stale ones are recomputed.
+                    if y.get("settings") == settings:
                         cached[(task, arm, seed)] = y
                         continue
                 jobs.append(
-                    ((task, arm, seed), {"run_dir": str(run), "task": task, "n_episodes": n_ep, "seed": eval_seed})
+                    (
+                        (task, arm, seed),
+                        {
+                            "run_dir": str(run),
+                            "task": task,
+                            "n_episodes": n_ep,
+                            "seed": eval_seed,
+                            "settings": settings,
+                        },
+                    )
                 )
+    jobs.sort(key=lambda kj: _job_cost(study, kj[1]["task"], kj[1]["n_episodes"]), reverse=True)
     for key, y in zip([k for k, _ in jobs], run_jobs(_eval_job, [j for _, j in jobs], study), strict=True):
         cached[key] = y
     rows = [
@@ -342,7 +506,10 @@ def cmd_figures(study: Study) -> None:
             p = load(study.probe_path(task, policy, seed0))
             for c, ls in zip(dense, ("-", "--", ":"), strict=False):
                 rm = running_max(p.abs_df[:, p.names.index(c)])
-                ax.plot(np.arange(len(rm)), rm / np.nanmax(rm), color=COLORS[pi], ls=ls, lw=1.5, label=f"{policy} {c}")
+                final = np.nanmax(rm) if np.any(np.isfinite(rm)) else np.nan
+                # A component that never changes has final max 0: plot it flat at 0 rather than dividing by 0.
+                frac = rm / final if final > 0 else np.zeros_like(rm)
+                ax.plot(np.arange(len(rm)), frac, color=COLORS[pi], ls=ls, lw=1.5, label=f"{policy} {c}")
         ax.set_title(task, fontsize=9)
         ax.set_xlabel("probe step")
         ax.set_ylim(0, 1.05)

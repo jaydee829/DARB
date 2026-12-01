@@ -11,7 +11,7 @@ def test_write_table_sidecar(tmp_path):
     cfg.write_text("a: 1\n")
     write_table(pd.DataFrame({"x": [1]}), tmp_path / "t.csv", cfg)
     meta = json.loads((tmp_path / "t.csv.meta.json").read_text())
-    assert {"git_sha", "git_dirty", "config_sha256", "versions", "timestamp_utc"} <= meta.keys()
+    assert {"git_sha", "git_dirty", "config_sha256", "versions", "timestamp_utc", "python"} <= meta.keys()
     assert "stable-baselines3" in meta["versions"] and "highway-env" in meta["versions"]
     assert meta["config_sha256"] == hashlib.sha256(b"a: 1\n").hexdigest()
     assert len(meta["git_sha"]) == 40

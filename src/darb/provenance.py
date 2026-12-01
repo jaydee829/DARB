@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import platform
 import subprocess
 from collections.abc import Sequence
 from datetime import UTC, datetime
@@ -71,6 +72,7 @@ def write_meta(path: Path, config_path: Path, packages: Sequence[str] = DEFAULT_
         "git_dirty": dirty,
         "config_path": str(config_path),
         "config_sha256": _sha256(config_path),
+        "python": platform.python_version(),
         "versions": {p: _version(p) for p in packages},
         "timestamp_utc": datetime.now(UTC).isoformat(timespec="seconds"),
     }

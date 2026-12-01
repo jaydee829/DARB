@@ -8,7 +8,8 @@
 #   Six concurrent jobs give only ~2.8x one job's throughput (6 Hopper runs: 50-54 s each vs 21-23 s alone).
 #   Probes: Hopper 3.6k / Ant 2.1k steps/s random, 1.7k / 1.2k with the trained policy; highway ~40 steps/s.
 #   Single-process work: MuJoCo training 36 runs x 409,600 steps ~ 13,400 s; highway 9 runs x 20k ~ 6,700 s;
-#   probes ~ 2,300 s; evaluation ~ 300 s. Total ~ 22,800 s / 2.8 ~ 8,200 s ~ 2.3 h (~3 h with 30% margin).
+#   probes (6 seeds x 2 policies x 5 tasks) ~ 2,800 s; evaluation (highway 50 episodes) ~ 650 s.
+#   Total ~ 23,600 s / 2.8 ~ 8,400 s ~ 2.3 h (~3 h with 30% margin). Jobs are queued longest first (step_cost_s).
 data_dir: data
 results_dir: results
 jobs: 6
@@ -28,6 +29,11 @@ families:
       highway-fast-v0:
         env_kwargs: {config: {normalize_reward: false}}
         probe_steps: 5000
+        # Episodes are at most 30 steps and returns are noisy (stochastic traffic), so evaluate more of them.
+        # Power is still limited by 3 training seeds per arm: only large between-arm differences will show.
+        eval_episodes: 50
+        # Per-step seconds from the timing smoke (744 s / 20,736 steps); orders jobs only.
+        step_cost_s: 0.036
         # Same number of half-lives per probe as MuJoCo (50k steps / 10k).
         half_life: 1000
         # Budget and hyperparameters from highway-env's SB3 PPO example (verified 2026-12-01):
@@ -44,7 +50,10 @@ families:
           gamma: 0.8
           policy_kwargs: {net_arch: {pi: [256, 256], vf: [256, 256]}}
 
-probe_seeds: [0, 1, 2, 3, 4]
+# Six, not five: trained probe i uses default-arm policy train_seeds[i % 3], so each of the 3 policies gets 2
+# probes. Those two are not independent, so the trained-policy bootstrap resamples policies (3 units); random
+# probes are resampled per seed. With 3 units the trained CI is coarse (few distinct resamples).
+probe_seeds: [0, 1, 2, 3, 4, 5]
 probe_steps: 50000
 train_seeds: [0, 1, 2]
 # 50 PPO rollouts of 2048 steps x 4 envs; a multiple of the rollout size so the budget is what actually runs.
@@ -57,5 +66,8 @@ half_life: 10000
 bootstrap_resamples: 2000
 bootstrap_seed: 0
 eval_episodes: 10
+# MuJoCo per-step training seconds from the timing smoke (~22 s / 24,576 steps); used only to order jobs.
+step_cost_s: 0.0009
+# kc_spread.csv's ci_excludes_1 means ci_low > 1 + 1e-6 (darb.study.EXCLUDES_ONE_TOL); the CI columns are kept.
 # Evaluation resets use seeds eval_seed + i, disjoint from training and probe seeds.
 eval_seed: 1000

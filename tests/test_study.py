@@ -104,3 +104,51 @@ def test_weight_rows_use_declared_bounds_and_record_source():
 def test_weight_rows_record_observed_source_without_bounds():
     rows, _ = weight_rows(SEEDS, {"a": 1.0, "b": 0.1}, stat="max", half_life=10, n_resamples=50, rng_seed=0)
     assert {r["range_source"] for r in rows} == {"observed"}
+
+
+# a never changes within an episode (w_a = 0) but has a declared range; b: max 1, range 1 -> w_b = 1.
+# k_c = ((1 - 0)/1, (1 - 1)/1) = (1, 0).
+FLAT_A = [probe([0, 0, 0], [0, 1, 0]), probe([0, 0, 0], [0, 1, 1])]
+
+
+def test_weight_rows_flag_zero_gain_instead_of_crashing():
+    rows, spread = weight_rows(
+        FLAT_A, {"a": 1.0, "b": 0.1}, stat="max", half_life=10, n_resamples=50, rng_seed=0, bounds={"a": (0.0, 1.0)}
+    )
+    by = {r["component"]: r for r in rows}
+    assert by["a"]["w"] == 0.0 and by["b"]["w"] == pytest.approx(1.0)
+    assert by["a"]["k_c"] == pytest.approx(1.0) and by["b"]["k_c"] == pytest.approx(0.0)
+    assert all(r["degenerate"] for r in rows)
+    assert "b" in by["b"]["degenerate_reason"] and "a" in by["b"]["degenerate_reason"]
+    assert np.isnan(by["a"]["implied_corrected"]) and np.isnan(by["b"]["implied_uncorrected"])
+    assert spread["kc_spread"] == np.inf
+
+
+def test_weight_rows_not_degenerate_normally():
+    rows, _ = weight_rows(SEEDS, {"a": 1.0, "b": 0.1}, stat="max", half_life=10, n_resamples=50, rng_seed=0)
+    assert not any(r["degenerate"] for r in rows) and {r["degenerate_reason"] for r in rows} == {""}
+
+
+def test_darb_arm_refuses_zero_weight_naming_context():
+    # w = (0, 1) -> k_c = (1, 0) -> DARB raw weight of b is exactly 0: training that arm would drop b entirely.
+    with pytest.raises(ValueError, match=r"Hopper-v5/max.*'b'"):
+        darb_arm_weights({"a": 1.0, "b": 0.1}, {"a": 1.0, "b": 0.0}, {"a": 1.0, "b": 1.0}, label="Hopper-v5/max")
+
+
+def test_cluster_bootstrap_resamples_policies_not_seeds():
+    # Seeds 0,1 share policy 0 (w_b 1, 1) and seeds 2,3 share policy 1 (w_b 3, 3); w_a = 1 everywhere.
+    # Resampling policies gives only the three values 1, 2, 3 as in the two-seed case.
+    w = [{"a": 1.0, "b": 1.0}, {"a": 1.0, "b": 1.0}, {"a": 1.0, "b": 3.0}, {"a": 1.0, "b": 3.0}]
+    lo, hi = bootstrap_kc_spread(w, n_resamples=2000, rng_seed=0, groups=[0, 0, 1, 1])
+    assert (lo, hi) == pytest.approx((1.0, 3.0))
+    # Seed-level resampling of the same data would produce intermediate values like 1.5 that clustering cannot.
+    from darb.study import _bootstrap_spreads
+
+    spreads = _bootstrap_spreads(w, 2000, 0, [0, 0, 1, 1])
+    assert set(np.round(spreads, 9)) <= {1.0, 2.0, 3.0}
+
+
+def test_spread_row_reports_unit_and_tolerant_exclusion():
+    _, spread = weight_rows(SEEDS, {"a": 1.0, "b": 0.1}, "max", 10, 50, 0, groups=[0, 0])
+    assert spread["n_units"] == 1 and spread["n_seeds"] == 2
+    assert spread["ci_excludes_1"] is (spread["ci_low"] > 1 + 1e-6)
