@@ -1,0 +1,106 @@
+"""Wrappers exposing per-component, unweighted rewards from environments."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any, Literal, SupportsFloat
+
+import gymnasium as gym
+
+
+@dataclass(frozen=True)
+class ComponentSpec:
+    """Describes one reward component recoverable from ``info``.
+
+    Attributes:
+        name: Component name, e.g. ``"forward"``.
+        info_key: Key in ``info`` holding the weighted component value ``weight * f``.
+        weight: The environment's weight for this component.
+        kind: ``"dense"`` or ``"sparse"``.
+    """
+
+    name: str
+    info_key: str
+    weight: float
+    kind: Literal["dense", "sparse"]
+
+
+class ComponentMismatchError(RuntimeError):
+    """Raised when the components do not sum to the environment reward."""
+
+
+class ComponentRewardWrapper(gym.Wrapper):
+    """Adds ``info["darb_components"]``, the unweighted component values ``f_i``, to each step.
+
+    Attributes:
+        specs: The component specifications in use.
+    """
+
+    def __init__(self, env: gym.Env, specs: Sequence[ComponentSpec] | None = None, check_atol: float = 1e-6) -> None:
+        """Wraps ``env``.
+
+        Args:
+            env: Environment whose ``info`` carries weighted components.
+            specs: Component specs; looked up with ``get_components`` when None.
+            check_atol: Tolerance for the reward reconstruction check.
+
+        Raises:
+            ValueError: If a component weight is zero, since ``f`` is then unrecoverable from ``info``.
+        """
+        super().__init__(env)
+        if specs is None:
+            # Imported lazily because the adapters package imports ComponentSpec from this module.
+            from darb.adapters import get_components
+
+            specs = get_components(env)
+        self.specs: list[ComponentSpec] = list(specs)
+        for s in self.specs:
+            if s.weight == 0:
+                raise ValueError(f"component {s.name!r} has weight 0, so its unweighted value cannot be recovered")
+        self._atol = check_atol
+
+    def step(self, action: Any) -> tuple[Any, SupportsFloat, bool, bool, dict[str, Any]]:
+        """Steps the env and attaches unweighted components to ``info``.
+
+        Raises:
+            ComponentMismatchError: If the weighted components do not reconstruct the reward.
+        """
+        obs, reward, terminated, truncated, info = self.env.step(action)
+        f = {s.name: float(info[s.info_key]) / s.weight for s in self.specs}
+        recon = sum(s.weight * f[s.name] for s in self.specs)
+        if abs(recon - float(reward)) > self._atol:
+            raise ComponentMismatchError(f"components sum to {recon} but env reward is {reward}")
+        info["darb_components"] = f
+        return obs, reward, terminated, truncated, info
+
+
+class ReweightWrapper(gym.Wrapper):
+    """Replaces the reward with a reweighted sum of components.
+
+    Sparse components always keep their default weight, and so do dense ones not named in ``weights``.
+    """
+
+    def __init__(self, env: ComponentRewardWrapper, weights: Mapping[str, float]) -> None:
+        """Wraps a component-reporting env.
+
+        Args:
+            env: The wrapped component env.
+            weights: New weights for dense components, by name.
+
+        Raises:
+            KeyError: If ``weights`` names an unknown or sparse component.
+        """
+        super().__init__(env)
+        dense = {s.name for s in env.specs if s.kind == "dense"}
+        bad = set(weights) - dense
+        if bad:
+            raise KeyError(f"cannot reweight unknown or sparse components: {sorted(bad)}")
+        self._weights = {s.name: weights.get(s.name, s.weight) for s in env.specs}
+
+    def step(self, action: Any) -> tuple[Any, SupportsFloat, bool, bool, dict[str, Any]]:
+        """Steps the env and returns the reweighted reward."""
+        obs, _, terminated, truncated, info = self.env.step(action)
+        f = info["darb_components"]
+        reward = sum(w * f[name] for name, w in self._weights.items())
+        return obs, reward, terminated, truncated, info
