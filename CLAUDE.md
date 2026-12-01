@@ -45,8 +45,8 @@ Under WSL the Windows checkout `C:\dev\DARB\` is at `/mnt/c/dev/DARB/`:
   - `docs/sparse_dense_darb.md` — candidate approaches (A–G) for unifying dense and sparse reward balancing.
 - `VariableSpeedDubins/` — min-time variable-speed Dubins solver, used as the optimality baseline
   (`OptimalityRatio` metrics).
-- `dubins-rl/`, `safe-autonomy-dynamics/` — Dubins dynamics implementations that the reference repo consumes.
-  Candidates to wrap or port as a Gymnasium env.
+- `safe-autonomy-dynamics/` — public Dubins dynamics implementation. Candidate to wrap or port as a Gymnasium env.
+- `dubins-rl/` — **do not use or copy from it.** It wasn't publicly released with the rest of the code.
 - `CoRL/` — the framework being replaced. Only consult it to understand reference behavior.
 
 ## DARB in one paragraph
