@@ -29,4 +29,5 @@ def get_components(env: gym.Env) -> list[ComponentSpec]:
     return _REGISTRY[env_id](env)
 
 
+from darb.adapters import cartpole as _cartpole  # noqa: F401  (registers the cartpole adapter)
 from darb.adapters import mujoco as _mujoco  # noqa: F401  (registers MuJoCo adapters)

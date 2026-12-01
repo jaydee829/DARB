@@ -39,7 +39,7 @@ def test_zero_weight_raises_naming_component():
 
 def test_unknown_env_raises_keyerror():
     with pytest.raises(KeyError):
-        ComponentRewardWrapper(gym.make("CartPole-v1"))
+        ComponentRewardWrapper(gym.make("Pendulum-v1"))
 
 
 def test_reweight_keeps_sparse_at_default():
