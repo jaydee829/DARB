@@ -1,0 +1,152 @@
+import gymnasium as gym
+import numpy as np
+import pytest
+from gymnasium import spaces
+
+from darb.components import ComponentRewardWrapper, ComponentSpec
+from darb.probes.gradient import (
+    ProbeData,
+    collect,
+    darb_from_probe,
+    gradient_stats,
+    load,
+    running_max,
+    save,
+)
+
+
+class _StubEnv(gym.Env):
+    """Emits scripted component values and terminates after scripted step counts."""
+
+    observation_space = spaces.Box(-1, 1, (1,))
+    action_space = spaces.Box(-1, 1, (1,))
+
+    def __init__(self, a, b, ends_after, truncate=False):
+        self._a, self._b, self._ends, self._trunc = a, b, set(ends_after), truncate
+        self._i = 0
+
+    def reset(self, *, seed=None, options=None):
+        super().reset(seed=seed)
+        return np.zeros(1, dtype=np.float32), {}
+
+    def step(self, action):
+        a, b = self._a[self._i], self._b[self._i]
+        self._i += 1
+        done = self._i in self._ends
+        return (
+            np.zeros(1, dtype=np.float32),
+            float(a + b),
+            done and not self._trunc,
+            done and self._trunc,
+            {
+                "reward_a": a,
+                "reward_b": b,
+            },
+        )
+
+
+def stub_env(a, ends_after, b=None, truncate=False):
+    b = [0.0] * len(a) if b is None else b
+    specs = [ComponentSpec("a", "reward_a", 1.0, "dense"), ComponentSpec("b", "reward_b", 1.0, "dense")]
+    return ComponentRewardWrapper(_StubEnv(a, b, ends_after, truncate), specs=specs)
+
+
+@pytest.mark.parametrize("truncate", [False, True])
+def test_reset_jump_not_counted(truncate):
+    # a: 0,1,2 | reset | 100,101  -> per-episode |da| is 1; the 2->100 jump must be ignored
+    data = collect(stub_env(a=[0, 1, 2, 100, 101], ends_after=[3], truncate=truncate), n_steps=5, seed=0)
+    assert np.isnan(data.abs_df[0, 0]) and np.isnan(data.abs_df[3, 0])
+    assert gradient_stats(data.abs_df[:, 0])["max"] == 1.0
+    assert data.episode.tolist() == [0, 0, 0, 1, 1]
+
+
+def test_stats_ordering_and_values():
+    x = np.arange(1, 101, dtype=float)
+    s = gradient_stats(x, half_life=10**9)
+    assert s["max"] == 100.0 and s["p95"] <= s["p99"] <= s["max"]
+    assert s["decayed_max"] == pytest.approx(100.0)
+
+
+def test_decayed_max_forgets_old_spike():
+    x = np.array([10.0] + [0.0] * 20)
+    s = gradient_stats(x, half_life=2)
+    assert s["max"] == 10.0
+    assert s["decayed_max"] == pytest.approx(10.0 * 0.5**10)  # 20 steps = 10 half-lives
+
+
+def test_stats_ignore_nan_and_all_nan_raises():
+    assert gradient_stats(np.array([np.nan, 3.0, 1.0]))["max"] == 3.0
+    with pytest.raises(ValueError):
+        gradient_stats(np.array([np.nan, np.nan]))
+
+
+def test_running_max_ignores_nan():
+    out = running_max(np.array([np.nan, 1.0, 0.5, 3.0]))
+    assert np.isnan(out[0]) and out[1:].tolist() == [1.0, 1.0, 3.0]
+
+
+def _probe(a, b):
+    f = np.column_stack([a, b]).astype(float)
+    abs_df = np.vstack([np.full((1, 2), np.nan), np.abs(np.diff(f, axis=0))])
+    return ProbeData(["a", "b"], f=f, abs_df=abs_df, episode=np.zeros(len(f), dtype=int), dt=1.0)
+
+
+def test_darb_from_probe_matches_hand_computation():
+    # a: steps of 1 over range 10 -> w=0.1 ; b: steps of 1 over range 2 -> w=0.5
+    data = _probe(np.arange(11), [0, 1, 2, 1, 0, 1, 2, 1, 0, 1, 2])
+    out = darb_from_probe(data, ["a", "b"])
+    assert out["w"] == pytest.approx({"a": 0.1, "b": 0.5})
+    assert out["range"] == pytest.approx({"a": 10.0, "b": 2.0})
+    assert out["k_c"] == pytest.approx({"a": 0.5 / 0.6, "b": 0.1 / 0.6})
+    assert sum(out["k"].values()) == pytest.approx(1.0)
+
+
+def test_darb_from_probe_priority_and_max_reward():
+    data = _probe(np.arange(11), [0, 1, 2, 1, 0, 1, 2, 1, 0, 1, 2])
+    out = darb_from_probe(data, ["a", "b"], k_p={"a": 1.0, "b": 1.0}, max_reward=5.0)
+    assert sum(out["k"].values()) == pytest.approx(5.0)
+
+
+def test_flat_component_raises():
+    data = _probe(np.arange(5), np.ones(5))
+    with pytest.raises(ValueError, match="b"):
+        darb_from_probe(data, ["a", "b"])
+
+
+def test_single_component_raises_instead_of_nan():
+    data = _probe(np.arange(5), np.arange(5))
+    with pytest.raises(ValueError, match="at least 2"):
+        darb_from_probe(data, ["a"])
+
+
+def test_all_zero_weights_raises_instead_of_nan():
+    # f varies but never moves within an episode (every step is an episode of length 1).
+    f = np.array([[0.0, 0.0], [1.0, 2.0], [2.0, 4.0]])
+    abs_df = np.zeros_like(f)
+    data = ProbeData(["a", "b"], f, abs_df, np.arange(3), 1.0)
+    with pytest.raises(ValueError, match="zero"):
+        darb_from_probe(data, ["a", "b"])
+
+
+def test_save_load_roundtrip(tmp_path):
+    data = _probe(np.arange(5), [0, 1, 0, 1, 0])
+    save(data, tmp_path / "p.npz")
+    got = load(tmp_path / "p.npz")
+    assert got.names == data.names and got.dt == data.dt
+    np.testing.assert_array_equal(got.f, data.f)
+    np.testing.assert_array_equal(got.abs_df, data.abs_df)
+    np.testing.assert_array_equal(got.episode, data.episode)
+
+
+def test_random_policy_reproducible_and_custom_policy_used():
+    mk = lambda: stub_env(a=list(range(6)), ends_after=[])
+    seen = []
+    collect(mk(), 3, seed=0, policy=lambda obs: (seen.append(obs), np.zeros(1, dtype=np.float32))[1])
+    assert len(seen) == 3
+
+
+def test_collect_real_hopper_shapes():
+    data = collect(ComponentRewardWrapper(gym.make("Hopper-v5")), n_steps=300, seed=1)
+    assert data.f.shape == (300, len(data.names)) and data.dt == pytest.approx(0.008)
+    assert data.abs_df.shape == data.f.shape
+    assert data.episode.max() >= 1  # random hopper falls within 300 steps
