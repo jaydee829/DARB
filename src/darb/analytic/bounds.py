@@ -105,7 +105,8 @@ class GridSpec:
     Attributes:
         start: Points per joint on the first grid.
         cap: Largest allowed points per joint.
-        rel_tol: Stop when consecutive refinement maxima differ by at most this fraction of the newer max.
+        rel_tol: Stop once two consecutive refinements each change the max by at most this fraction of the newer
+            max.
     """
 
     start: int = 9
@@ -142,8 +143,10 @@ def grid_max(
     """Maximizes ``fn`` over a tensor grid on ``ranges``, refining until consecutive maxima agree.
 
     Points per joint go ``start, 2·start − 1, …``; each grid contains the previous one, so the history is
-    non-decreasing. A grid max is a lower estimate of the true max; convergence only says refinement stopped
-    moving it by more than ``rel_tol``.
+    non-decreasing. Convergence needs two consecutive refinements that each move the max by at most ``rel_tol``
+    (relative to the newer max), so at least three grids (``start → 2·start−1 → 4·start−3``). One small change
+    is not enough because the max can sit on a point shared by two grids by coincidence. A grid max is a lower
+    estimate of the true max; convergence only says refinement stopped moving it.
 
     Args:
         fn: Function of a configuration (dof to position).
@@ -154,13 +157,15 @@ def grid_max(
         The converged ``GridResult``.
 
     Raises:
-        GridNotConvergedError: If the next refinement would exceed ``spec.cap`` before convergence.
+        GridNotConvergedError: If the next refinement would exceed ``spec.cap`` before two consecutive
+            refinements agree.
         ValueError: If ``spec.start`` is below 2 or above ``spec.cap``.
     """
     if not 2 <= spec.start <= spec.cap:
         raise ValueError(f"GridSpec needs 2 <= start <= cap, got start={spec.start}, cap={spec.cap}")
     dofs = list(ranges)
     history: list[float] = []
+    settled = 0
     n = spec.start
     while n <= spec.cap:
         axes = [_grid_axis(*ranges[d], n) for d in dofs]
@@ -172,7 +177,9 @@ def grid_max(
             if value > best:
                 best, best_q = value, q
         history.append(float(best))
-        if len(history) > 1 and abs(history[-1] - history[-2]) <= spec.rel_tol * abs(history[-1]):
+        if len(history) > 1:
+            settled = settled + 1 if abs(history[-1] - history[-2]) <= spec.rel_tol * abs(history[-1]) else 0
+        if settled == 2:
             return GridResult(value=history[-1], argmax=best_q, points=n, history=tuple(history))
         n = 2 * n - 1
     raise GridNotConvergedError(

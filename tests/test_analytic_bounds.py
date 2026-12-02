@@ -63,3 +63,12 @@ def test_forward_df_scales_with_dt():
     assert forward_bound(unwrapped("Hopper-v5", frame_skip=8)).max_abs_df == pytest.approx(
         2 * forward_bound(unwrapped("Hopper-v5")).max_abs_df, rel=1e-6
     )
+
+
+def test_grid_max_not_fooled_by_single_plateau():
+    # The 9- and 17-point grids both peak at the shared point q=0; the spike at 0.0625 first appears at 33 points.
+    def fn(q):
+        return 1.0 - q[0] ** 2 + max(0.0, 1.0 - abs(q[0] - 0.0625) / 0.03)
+
+    r = grid_max(fn, {0: (-1.0, 1.0)}, GridSpec(cap=129))
+    assert r.history[:2] == (1.0, 1.0) and r.value > 1.9 and r.points == 129
