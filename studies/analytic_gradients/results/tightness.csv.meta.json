@@ -1,0 +1,19 @@
+{
+  "config_path": "/home/jaydee829/DARB/studies/analytic_gradients/config.yaml",
+  "config_sha256": "82177a08ca1bfc47e240160d3bb65ec70e33a12ee9d2f27992530e2cfdb4cd08",
+  "file": "tightness.csv",
+  "file_sha256": "a3ad334846f1d8ac0e743e74122ddc58778cc5d0784bce7441793930f00295c8",
+  "git_dirty": false,
+  "git_sha": "b6273cb7f4696d7a4e3492dffd1c01e2db90f490",
+  "python": "3.12.16",
+  "timestamp_utc": "2026-12-02T20:36:37+00:00",
+  "versions": {
+    "gymnasium": "1.4.0",
+    "highway-env": "1.12.2",
+    "mujoco": "4.1.0",
+    "numpy": "2.5.5",
+    "pandas": "3.1.2",
+    "stable-baselines3": "2.9.2",
+    "torch": "2.15.0+cpu"
+  }
+}
