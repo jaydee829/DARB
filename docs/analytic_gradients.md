@@ -29,7 +29,7 @@ significant figures, trailing zeros dropped, ASCII minus. `tests/test_analytic_d
 every row appears in its task's table. The CSVs carry `.meta.json` provenance sidecars (git sha, config hash,
 package versions). Regenerate them with
 `uv run python studies/analytic_gradients/run.py all --config studies/analytic_gradients/config.yaml` (about 10
-min).
+min; the forward-rate domain of assumption 6 is most of it).
 
 **Notation.**
 
@@ -54,8 +54,9 @@ A grid max or numerical value is never labelled `closed form`.
 
 ## Assumptions
 
-These are the author's rulings (ADR-013, spec 1) and the controller's planning rulings. The code states them in
-each bound's `notes` (`src/darb/analytic/bounds.py`), and they are repeated in `analytic_bounds.csv`.
+These are the author's rulings (ADR-013, spec 1) and the controller's planning and final-review rulings. The code
+states each of them in the `notes` of the bound it applies to (`src/darb/analytic/bounds.py`), together with the
+model's integrator, and they are repeated in `analytic_bounds.csv`.
 
 1. **Welded stance foot.** A stance foot neither slips nor rotates. The bound is the max over feet, one stance
    foot at a time. The stance bodies are the leaf bodies of the model tree. A point or rolling contact would
@@ -66,10 +67,22 @@ each bound's `notes` (`src/darb/analytic/bounds.py`), and they are repeated in `
      (`test_root_velocity_map_hand_check_hopper`).
    - **Projected dynamics.** Under the weld, a generalized force `τ` produces the acceleration `A τ`, with
      `A = M⁻¹ − M⁻¹Jᵀ(J M⁻¹ Jᵀ)⁻¹ J M⁻¹`. `J` is the weld Jacobian: rows rot-y, lin-x, lin-z for the planar models
-     and all 6 rows for Ant. `M` is MuJoCo's mass matrix, which includes joint armature. `A` does not use the
-     integrator-effective `M + h·D` of implicit damping. Dropping `h·D` only enlarges the acceleration, so the
-     bound is conservative. Velocity-product (`J̇ q̇`) terms are dropped because the bound is on the
-     action-driven change.
+     and all 6 rows for Ant. `M` is MuJoCo's mass matrix, which includes joint armature.
+   - **Integrator.** Hopper, Walker2d and Ant use RK4, which applies joint damping explicitly, so `M` is the
+     mass matrix the integrator uses. HalfCheetah uses Euler, which treats joint damping implicitly, so its
+     step's effective mass is `M + h·D` (`h` the timestep, `D` the joint damping). `A` uses the plain `M`. In
+     the Loewner order `M + h·D ⪰ M`, so `(M + h·D)⁻¹ ⪯ M⁻¹`. That is not proven to carry over to the
+     root-linear rows of the projected `A`, so it was checked numerically on HalfCheetah (2026-12-02, default
+     grid): with `M + h·D` the forward rate is 4.12 (`bfoot`) and 3.957 (`ffoot`) on the chain grid with the
+     other leg at `qpos0`, against 4.952 and 4.733 with `M`. Over this document's full domain (assumption 6) it is
+     4.318, 4.218 and 3.224 (flight), against 5.169, 5.114 and 4.145 with `M`. So using `M` is conservative
+     here, but only as checked.
+   - **Velocity-product term.** The weld's `J̇ q̇` term is dropped as a higher-order term, not excluded by
+     definition: the action changes `q̇` by zero at the start of the step (`δq̇(0) = 0`), so its effect on
+     `J̇ q̇` is second order in `Δt`.
+   - **Flight.** With no foot welded, `A = M⁻¹`. The forward rate takes this as one more mode, beside each
+     welded foot. The range does not: joint motion alone is assumed not to raise the forward point's speed
+     above the welded-chain `v_max` in flight. This is a stated assumption, not derived.
 2. **Declared-limit extremes.** Each actuated joint's speed ceiling is `q̇_max,j = gear_j · max|ctrlrange_j| /
    damping_j`: the terminal speed under full torque against viscous damping. Springs (HalfCheetah stiffness
    60–240), gravity, coupling torques between links and joint-limit impulses are not folded in.
@@ -97,7 +110,20 @@ each bound's `notes` (`src/darb/analytic/bounds.py`), and they are repeated in `
    - Every grid in this document converged at 33 points per joint. The histories are in the CSV `notes`.
    - A grid max is a lower estimate of the max over the continuum. Convergence only says refinement stopped
      moving it.
-7. **Speed norm, column sum and non-chain joints.** The forward bounds start from the norm of the forward
+   - **Forward max|Δf| domain.** The rate depends on every leg joint through `A`, so its domain is wider than
+     one chain's grid:
+     - Each welded foot: the joints of the other legs (the non-chain hinges) take a 3-point grid each (low, mid
+       and high of the XML `range`). Every combination is scored by the max over the 9-point chain grid. The top
+       3 combinations are then refined on the converged chain grid, with the non-chain joints held.
+     - Flight: every leg joint takes the 3-point grid. The top 3 combinations are refined on the converged grid
+       over each leg's chain in turn, with the other joints held. This covers the most influential leg without
+       choosing it. Refinements that would repeat the same grid run once (Hopper's single leg covers every joint).
+     - This is still a max over a finite domain, not a proof that it bounds the continuum. A seeded uniform
+       sample of 9000 full leg configurations (2026-12-02) found welded rates slightly above it: 1.821 against
+       1.82 on Walker2d (`foot_left`) and 5.178 against 5.169 on HalfCheetah (`bfoot`). On Ant the sample's
+       3.721 stays below the bound's 3.739. Each foot's and
+       flight's value, the top coarse scores and every refinement's history are in the CSV `notes`.
+7. **Speed norm, column sum and the chain-only speed grid.** The forward bounds start from the norm of the forward
    point's linear velocity, the (x, z) speed for the planar models and the 3-D speed for Ant, not its x
    component. The norm does not change under rigid rotation of the root, so the grid only needs the chain
    joints, and `|v_x| ≤ ‖v‖` keeps the bound valid.
@@ -111,7 +137,10 @@ each bound's `notes` (`src/darb/analytic/bounds.py`), and they are repeated in `
      column sum's 127.28. The bound gives up that tighter figure.
    - Both steps (the norm instead of `|v_x|`, the column sum instead of the norm) add looseness, which the
      tightness check reports.
-   - Non-chain joints sit at `qpos0` during the grid. The numerical check samples every joint.
+   - `G` depends only on the chain joints: the other legs' joints do not move the welded foot relative to the
+     torso (`test_root_velocity_map_ignores_non_chain_joints`). So the `v_max` grid covers the chain joints alone.
+     The forward rate's `A` does depend on the other legs' joints, which is why its domain (assumption 6) covers
+     them too.
 8. **Contact summing (Ant).** The contact set is the four feet.
    - Each foot is welded alone. The per-step change of its 6 clipped `cfrc_ext` entries is computed from the
      weld wrench, `λ = −(J M⁻¹ Jᵀ)⁻¹ J M⁻¹ B τ`, shifted to `cfrc_ext`'s com-based convention (pinned by
@@ -121,10 +150,14 @@ each bound's `notes` (`src/darb/analytic/bounds.py`), and they are repeated in `
      `d = min(ΔF, clip)`, for a symmetric clip of 1.
    - Non-foot `cfrc_ext` entries are treated as unchanged by the action. Contact by the torso or thighs is crash
      or fall contact (ADR-005).
-   - The rigid weld ignores contact softness (solref/solimp).
+   - The rigid weld ignores contact softness (solref/solimp). This holds for the forward bound's weld too.
+   - Every entry of every foot saturates (below), so each foot's sum is already at its ceiling `6 · clip²`. No
+     configuration of the joints off the foot's chain, which the contact grid holds at `qpos0`, can raise it.
 
-**Tightness sources.** Each task's tightness table puts three sources side by side, recomputing `w` and `k_c`
-within each source. These rows are reported only; they never feed the analytic arm (ADR-010).
+**Tightness sources.** Each task's tightness table puts three sources side by side, recomputing `w`, `k_c`, `K`,
+`k` and the raw weight within each source, with the same helpers as the analytic arm (`K` is `Σ k_gym · span`
+over that source's spans). The `K`, `k` and raw-weight columns show the typical-reward shift each set of values
+would give (ADR-014). These rows are reported only; they never feed the analytic arm (ADR-010).
 
 - `bound`: the analytic values above.
 - `numerical`: direct one-step simulation. States come from seeded random-action rollouts: 2000 states, seed 0,
@@ -180,7 +213,9 @@ bound's span).
 - The quantity is `max over grid and a ∈ {±1}³ of ‖(A · B · diag(τ_max) · a)[rootx, rootz]‖ · Δt`, with
   `τ_max = 200` N·m.
 - This needs `M(q)` and has no short hand form. Reproduce it with `darb.analytic.bounds.forward_bound`.
-- History 0.5741, 0.5754, 0.5756 at 9, 17 and 33 points per joint.
+- Welded foot: history 0.5741, 0.5754, 0.5756 at 9, 17 and 33 points per joint. Hopper has one leg, so there
+  are no non-chain joints.
+- Flight (`A = M⁻¹`): 0.4068, below the welded value. The bound is 0.5756.
 
 **ctrl** (`closed form`, `dynamics`).
 
@@ -196,15 +231,14 @@ bound's span).
 
 **Tightness:**
 
-| component | source | span | max abs Δf | w | k_c | Δf ÷ bound | span ÷ bound |
-|---|---|---|---|---|---|---|---|
-| forward | bound | 800 | 0.5756 | 0.0007195 | 0.9993 | 1 | 1 |
-| forward | numerical | 4.995 | 0.1683 | 0.03369 | 0.9674 | 0.2923 | 0.006244 |
-| forward | probe | 4.725 | 0.5615 | 0.1188 | 0.8928 | 0.9755 | 0.005906 |
-| ctrl | bound | 3 | 3 | 1 | 0.000719 | 1 | 1 |
-| ctrl | numerical | 3 | 3 | 1 | 0.03259 | 1 | 1 |
-| ctrl | probe | 2.998 | 2.968 | 0.9901 | 0.1072 | 0.9894 | 0.9993 |
-
+| component | source | span | max abs Δf | w | k_c | K | k | raw weight | Δf ÷ bound | span ÷ bound |
+|---|---|---|---|---|---|---|---|---|---|---|
+| forward | bound | 800 | 0.5756 | 0.0007195 | 0.9993 | 800 | 799.4 | 0.9993 | 1 | 1 |
+| forward | numerical | 4.995 | 0.1683 | 0.03369 | 0.9674 | 4.998 | 4.835 | 0.968 | 0.2923 | 0.006244 |
+| forward | probe | 4.725 | 0.5615 | 0.1188 | 0.8928 | 4.728 | 4.221 | 0.8934 | 0.9755 | 0.005906 |
+| ctrl | bound | 3 | 3 | 1 | 0.000719 | 800 | 0.5752 | 0.1917 | 1 | 1 |
+| ctrl | numerical | 3 | 3 | 1 | 0.03259 | 4.998 | 0.1629 | 0.0543 | 1 | 1 |
+| ctrl | probe | 2.998 | 2.968 | 0.9901 | 0.1072 | 4.728 | 0.5067 | 0.169 | 0.9894 | 0.9993 |
 ## Walker2d-v5 (Gymnasium 1.4.0, MuJoCo 4.1.0)
 
 **Step.** `Δt` = 0.002 [src:walker2d.xml.timestep] × 4 [src:walker2d.frame_skip] = 0.008 s.
@@ -235,7 +269,9 @@ bound's span).
   for Hopper, the straight-leg columns are parallel, so this equals the max speed norm. Grid history 2000, 2000, 2000. Range `[−2000, 2000]`.
 
 **forward max|Δf|** (`assumption; grid max`). Same form as Hopper, with `τ_max = 100` N·m and `a ∈ {±1}⁶`.
-Both feet give 1.534 (history 1.5331, 1.5336, 1.5341).
+Both feet give 1.82 (mirror images). The best combination holds the other leg's thigh at −75° (the mid of
+its −150..0° range) with leg and foot at 0. Its chain-grid history is 1.8172, 1.8172, 1.8203. Flight gives
+1.801. The bound is 1.82, against 1.534 with the other leg at `qpos0`.
 
 **ctrl** (`closed form`). `f = −Σ a_j²` [src:walker2d.control_cost] over 6 motors at ±1: range `[−6, 0]`,
 `max|Δf| = 6`.
@@ -244,20 +280,19 @@ Both feet give 1.534 (history 1.5331, 1.5336, 1.5341).
 
 | component | range min | range max | max abs Δf | w | k_c | k | raw weight | default k_gym |
 |---|---|---|---|---|---|---|---|---|
-| forward | -2000 | 2000 | 1.534 | 0.0003835 | 0.9996 | 3998 | 0.9996 | 1 |
-| ctrl | -6 | 0 | 6 | 1 | 0.0003834 | 1.534 | 0.2556 | 0.001 |
+| forward | -2000 | 2000 | 1.82 | 0.0004551 | 0.9995 | 3998 | 0.9995 | 1 |
+| ctrl | -6 | 0 | 6 | 1 | 0.0004549 | 1.819 | 0.3032 | 0.001 |
 
 **Tightness:**
 
-| component | source | span | max abs Δf | w | k_c | Δf ÷ bound | span ÷ bound |
-|---|---|---|---|---|---|---|---|
-| forward | bound | 4000 | 1.534 | 0.0003835 | 0.9996 | 1 | 1 |
-| forward | numerical | 4.603 | 0.5742 | 0.1248 | 0.8891 | 0.3743 | 0.001151 |
-| forward | probe | 7 | 1.02 | 0.1458 | 0.8577 | 0.665 | 0.00175 |
-| ctrl | bound | 6 | 6 | 1 | 0.0003834 | 1 | 1 |
-| ctrl | numerical | 6 | 6 | 1 | 0.1109 | 1 | 1 |
-| ctrl | probe | 5.903 | 5.187 | 0.8786 | 0.1423 | 0.8645 | 0.9839 |
-
+| component | source | span | max abs Δf | w | k_c | K | k | raw weight | Δf ÷ bound | span ÷ bound |
+|---|---|---|---|---|---|---|---|---|---|---|
+| forward | bound | 4000 | 1.82 | 0.0004551 | 0.9995 | 4000 | 3998 | 0.9995 | 1 | 1 |
+| forward | numerical | 4.603 | 0.5742 | 0.1248 | 0.8891 | 4.609 | 4.097 | 0.8902 | 0.3154 | 0.001151 |
+| forward | probe | 7 | 1.02 | 0.1458 | 0.8577 | 7.006 | 6.009 | 0.8584 | 0.5605 | 0.00175 |
+| ctrl | bound | 6 | 6 | 1 | 0.0004549 | 4000 | 1.819 | 0.3032 | 1 | 1 |
+| ctrl | numerical | 6 | 6 | 1 | 0.1109 | 4.609 | 0.5112 | 0.0852 | 1 | 1 |
+| ctrl | probe | 5.903 | 5.187 | 0.8786 | 0.1423 | 7.006 | 0.9968 | 0.1689 | 0.8645 | 0.9839 |
 ## HalfCheetah-v5 (Gymnasium 1.4.0, MuJoCo 4.1.0)
 
 **Step.** `Δt` = 0.01 [src:half_cheetah.xml.timestep] × 5 [src:half_cheetah.frame_skip] = 0.05 s.
@@ -305,8 +340,8 @@ Both feet give 1.534 (history 1.5331, 1.5336, 1.5341).
     so the upper bracket is not reached.
 - Grid histories: `bfoot` 43.759 at all three levels; `ffoot` 44.701, 44.707, 44.711. Range `[−44.71, 44.71]`.
 
-**forward max|Δf|** (`assumption; grid max`). Same form as Hopper over `a ∈ {±1}⁶`. `bfoot` gives 4.952 and
-`ffoot` 4.733. The bound is 4.952.
+**forward max|Δf|** (`assumption; grid max`). Same form as Hopper over `a ∈ {±1}⁶`. `bfoot` gives 5.169 and
+`ffoot` 5.114, and flight 4.145. The bound is 5.169, against 4.952 with the other leg at `qpos0`.
 
 **ctrl** (`closed form`). `f = −Σ a_j²` [src:half_cheetah.control_cost] over 6 motors at ±1: range `[−6, 0]`,
 `max|Δf| = 6`.
@@ -315,20 +350,19 @@ Both feet give 1.534 (history 1.5331, 1.5336, 1.5341).
 
 | component | range min | range max | max abs Δf | w | k_c | k | raw weight | default k_gym |
 |---|---|---|---|---|---|---|---|---|
-| forward | -44.71 | 44.71 | 4.952 | 0.05538 | 0.9475 | 85.3 | 0.9539 | 1 |
-| ctrl | -6 | 0 | 6 | 1 | 0.05247 | 4.724 | 0.7873 | 0.1 |
+| forward | -44.71 | 44.71 | 5.169 | 0.05781 | 0.9453 | 85.1 | 0.9517 | 1 |
+| ctrl | -6 | 0 | 6 | 1 | 0.05465 | 4.92 | 0.82 | 0.1 |
 
 **Tightness:**
 
-| component | source | span | max abs Δf | w | k_c | Δf ÷ bound | span ÷ bound |
-|---|---|---|---|---|---|---|---|
-| forward | bound | 89.42 | 4.952 | 0.05538 | 0.9475 | 1 | 1 |
-| forward | numerical | 6.009 | 1.499 | 0.2495 | 0.8003 | 0.3028 | 0.0672 |
-| forward | probe | 5.805 | 3.298 | 0.5681 | 0.6107 | 0.6659 | 0.06492 |
-| ctrl | bound | 6 | 6 | 1 | 0.05247 | 1 | 1 |
-| ctrl | numerical | 6 | 6 | 1 | 0.1997 | 1 | 1 |
-| ctrl | probe | 5.922 | 5.278 | 0.8913 | 0.3893 | 0.8796 | 0.9869 |
-
+| component | source | span | max abs Δf | w | k_c | K | k | raw weight | Δf ÷ bound | span ÷ bound |
+|---|---|---|---|---|---|---|---|---|---|---|
+| forward | bound | 89.42 | 5.169 | 0.05781 | 0.9453 | 90.02 | 85.1 | 0.9517 | 1 | 1 |
+| forward | numerical | 6.009 | 1.499 | 0.2495 | 0.8003 | 6.609 | 5.29 | 0.8802 | 0.29 | 0.0672 |
+| forward | probe | 5.805 | 3.298 | 0.5681 | 0.6107 | 6.397 | 3.907 | 0.673 | 0.6379 | 0.06492 |
+| ctrl | bound | 6 | 6 | 1 | 0.05465 | 90.02 | 4.92 | 0.82 | 1 | 1 |
+| ctrl | numerical | 6 | 6 | 1 | 0.1997 | 6.609 | 1.32 | 0.22 | 1 | 1 |
+| ctrl | probe | 5.922 | 5.278 | 0.8913 | 0.3893 | 6.397 | 2.49 | 0.4205 | 0.8796 | 0.9869 |
 ## Ant-v5 (Gymnasium 1.4.0, MuJoCo 4.1.0)
 
 **Step.** `Δt` = 0.01 [src:ant.xml.timestep] × 5 [src:ant.frame_skip] = 0.05 s.
@@ -370,7 +404,7 @@ Both feet give 1.534 (history 1.5331, 1.5336, 1.5341).
   [src:ant.xml.foot4_body], and all four feet give 127.279 at every grid level. Range `[−127.3, 127.3]`.
 
 **forward max|Δf|** (`assumption; grid max`). Same form, over `a ∈ {±1}⁸` with `τ_max = 150` N·m. All four feet
-give 3.657 at every grid level.
+give 3.739 (3.657 with the other legs at `qpos0`), and flight 1.32. The bound is 3.739.
 
 **ctrl** (`closed form`). `f = −Σ a_j²` [src:ant.control_cost] over 8 motors at ±1: range `[−8, 0]`,
 `max|Δf| = 8`.
@@ -399,31 +433,30 @@ give 3.657 at every grid level.
 
 | component | range min | range max | max abs Δf | w | k_c | k | raw weight | default k_gym |
 |---|---|---|---|---|---|---|---|---|
-| forward | -127.3 | 127.3 | 3.657 | 0.01437 | 0.4946 | 127.9 | 0.5024 | 1 |
-| ctrl | -8 | 0 | 8 | 1 | 0.1218 | 31.5 | 3.937 | 0.5 |
-| contact | -78 | 0 | 24 | 0.3077 | 0.3836 | 99.21 | 1.272 | 0.0005 |
+| forward | -127.3 | 127.3 | 3.739 | 0.01469 | 0.4944 | 127.9 | 0.5023 | 1 |
+| ctrl | -8 | 0 | 8 | 1 | 0.1219 | 31.52 | 3.94 | 0.5 |
+| contact | -78 | 0 | 24 | 0.3077 | 0.3837 | 99.21 | 1.272 | 0.0005 |
 
 **Tightness:**
 
-| component | source | span | max abs Δf | w | k_c | Δf ÷ bound | span ÷ bound |
-|---|---|---|---|---|---|---|---|
-| forward | bound | 254.6 | 3.657 | 0.01437 | 0.4946 | 1 | 1 |
-| forward | numerical | 6.852 | 1.302 | 0.1901 | 0.4536 | 0.3561 | 0.02692 |
-| forward | probe | 8.467 | 3.144 | 0.3713 | 0.4153 | 0.8596 | 0.03326 |
-| ctrl | bound | 8 | 8 | 1 | 0.1218 | 1 | 1 |
-| ctrl | numerical | 8 | 8 | 1 | 0.2558 | 1 | 1 |
-| ctrl | probe | 7.568 | 6.312 | 0.8341 | 0.3098 | 0.7891 | 0.946 |
-| contact | bound | 78 | 24 | 0.3077 | 0.3836 | 1 | 1 |
-| contact | numerical | 28 | 24 | 0.8571 | 0.2907 | 1 | 0.359 |
-| contact | probe | 26.16 | 25.82 | 0.9872 | 0.2749 | 1.076 | 0.3353 |
-
+| component | source | span | max abs Δf | w | k_c | K | k | raw weight | Δf ÷ bound | span ÷ bound |
+|---|---|---|---|---|---|---|---|---|---|---|
+| forward | bound | 254.6 | 3.739 | 0.01469 | 0.4944 | 258.6 | 127.9 | 0.5023 | 1 | 1 |
+| forward | numerical | 6.852 | 1.302 | 0.1901 | 0.4536 | 10.87 | 4.929 | 0.7193 | 0.3484 | 0.02692 |
+| forward | probe | 8.467 | 3.144 | 0.3713 | 0.4153 | 12.26 | 5.093 | 0.6016 | 0.841 | 0.03326 |
+| ctrl | bound | 8 | 8 | 1 | 0.1219 | 258.6 | 31.52 | 3.94 | 1 | 1 |
+| ctrl | numerical | 8 | 8 | 1 | 0.2558 | 10.87 | 2.779 | 0.3474 | 1 | 1 |
+| ctrl | probe | 7.568 | 6.312 | 0.8341 | 0.3098 | 12.26 | 3.799 | 0.502 | 0.7891 | 0.946 |
+| contact | bound | 78 | 24 | 0.3077 | 0.3837 | 258.6 | 99.21 | 1.272 | 1 | 1 |
+| contact | numerical | 28 | 24 | 0.8571 | 0.2907 | 10.87 | 3.158 | 0.1128 | 1 | 0.359 |
+| contact | probe | 26.16 | 25.82 | 0.9872 | 0.2749 | 12.26 | 3.371 | 0.1289 | 1.076 | 0.3353 |
 ## Results across tasks
 
 - **Forward spans are very loose.** The bound spans are 800 (Hopper), 4000 (Walker2d), 89.42 (HalfCheetah) and
   254.6 (Ant). The numerical spans are 4.6–6.9, and the bound spans are 15× (HalfCheetah) to 870× (Walker2d)
-  larger. So `w_forward` is 7.2e-4 (Hopper) and 3.8e-4 (Walker2d), and the analytic `k_c` puts almost all of the
-  dense gain on forward there: 0.9993 and 0.9996.
-- **Forward max|Δf|** from the bound is 2.7× (Walker2d) to 3.4× (Hopper) the numerical value. Up to 2× of that
+  larger. So `w_forward` is 7.2e-4 (Hopper) and 4.6e-4 (Walker2d), and the analytic `k_c` puts almost all of the
+  dense gain on forward there: 0.9993 and 0.9995.
+- **Forward max|Δf|** from the bound is 2.9× (Ant) to 3.4× (Hopper, HalfCheetah) the numerical value. Up to 2× of that
   is the step-average factor (assumption 3).
 - **ctrl** is exact. The bound, numerical and box values agree to float32 rounding.
 - **k_c ordering.**
@@ -432,14 +465,17 @@ give 3.657 at every grid level.
   - On Ant, bound and numerical both rank forward > contact > ctrl, while the probe ranks forward > ctrl >
     contact (0.3098 against 0.2749). The two Ant probe weights are 0.8341 and 0.9872. The study runner's
     reorder check fires only when the bound disagrees with both other sources, so it did not fire.
+- **Per-source K, k and raw weight.** Each source's `K` is its own `Σ k_gym · span`, so the numerical and probe
+  `K` are 4.6–12 against the bound's 90–4000. The tables show the raw weights each set of values would give;
+  for ctrl the numerical and probe raw weights are 0.05–0.5, against the bound's 0.19–3.9.
 - **Magnitudes differ.** Even where the ordering agrees, the bound's `k_c` values are far more extreme than the
   numerical or probe ones (Hopper forward 0.9993 against 0.9674 and 0.8928). This looseness is the price of
   dynamics-based bounds under these assumptions.
 - **Raw env weights, analytic arm against the defaults:**
   - Hopper: forward 0.9993 (default 1), ctrl 0.1917 (default 0.001).
-  - Walker2d: forward 0.9996 (1), ctrl 0.2556 (0.001).
-  - HalfCheetah: forward 0.9539 (1), ctrl 0.7873 (0.1).
-  - Ant: forward 0.5024 (1), ctrl 3.937 (0.5), contact 1.272 (0.0005).
+  - Walker2d: forward 0.9995 (1), ctrl 0.3032 (0.001).
+  - HalfCheetah: forward 0.9517 (1), ctrl 0.82 (0.1).
+  - Ant: forward 0.5023 (1), ctrl 3.94 (0.5), contact 1.272 (0.0005).
   - K holds the maximum possible dense reward at its default scale (ADR-014). The typical per-step reward moves
     toward the terms with tighter ranges.
 

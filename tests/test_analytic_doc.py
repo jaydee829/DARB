@@ -92,7 +92,7 @@ def test_doc_values_match_results(row):
     ids=lambda r: f"{r['task']}-{r['component']}-{r['source']}",
 )
 def test_doc_tightness_matches_results(row):
-    cols = ("span", "max_abs_df", "w", "k_c", "ratio_df_vs_bound", "ratio_span_vs_bound")
+    cols = ("span", "max_abs_df", "w", "k_c", "K", "k", "raw_weight", "ratio_df_vs_bound", "ratio_span_vs_bound")
     want = [row["component"], row["source"], *(fmt(row[c]) for c in cols)]
     rows = table_rows(task_section(row["task"]))
     assert any(r[: len(want)] == want for r in rows), want
