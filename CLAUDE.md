@@ -71,3 +71,28 @@ analytically from config constants. Stage 2 replaces `max(ds/dt)` (and possibly 
 from experience. That makes the reward non-stationary, so the update cadence, the statistic used (max vs.
 quantile vs. decayed max), and where the tracked maxima live across episode resets (and across vectorized envs)
 are all research design questions, not implementation details.
+
+## Project Memory System
+
+This project maintains institutional knowledge in `docs/project_notes/` for consistency across sessions.
+
+### Memory Files
+
+- **bugs.md** - Bug log with dates, solutions, and prevention notes
+- **decisions.md** - Architectural Decision Records (ADRs) with context and trade-offs
+- **key_facts.md** - Project configuration, budgets, reference locations, important URLs
+- **issues.md** - Work log and open items (stage-2 backlog, author theory items)
+
+### Memory-Aware Protocols
+
+- **Before proposing architectural or methodological changes:** check `decisions.md`; if a proposal conflicts with an
+  ADR, acknowledge it and explain why revisiting is warranted.
+- **When encountering errors or bugs:** search `bugs.md` for similar issues; document new bugs and solutions when resolved.
+- **When looking up configuration:** check `key_facts.md`; prefer documented facts over assumptions.
+- **When completing work:** log it in `issues.md` with date, brief description and links (spec, report, PR).
+- **When the user requests memory updates:** update the appropriate file in its established format.
+
+### Style Guidelines for Memory Files
+
+- Prefer bullet lists over tables; keep entries concise (1-3 lines); always include dates; include links.
+- Manual cleanup of old entries is expected (not automated). Never store secrets.

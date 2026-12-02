@@ -1,0 +1,35 @@
+# Key Project Facts
+
+This file tracks important project configuration, constants, and environment details.
+
+## Project Overview
+- **Project Name**: DARB (Dynamics-Aware Reward Balancing)
+- **Description**: Research repo porting DARB from the author's dissertation off CoRL onto Gymnasium + SB3; stage 2 estimates max gradients from experience.
+
+## Local Development
+- **OS / Runtime**: WSL2 Linux, 8 CPUs, ~7 GB RAM, CPU-only training; Python 3.12 via uv.
+- **Setup**: `uv sync`; tests `uv run pytest -q` (slow: `-m slow`); lint `uv run ruff check . && uv run ruff format src tests studies`; types `uv run ty check`.
+- **Study runner**: `uv run python studies/env_selection/run.py all --config studies/env_selection/config.yaml`.
+
+## Technology Stack
+- **Key Libraries**: gymnasium[mujoco] (v5 envs), highway-env 1.12.2, stable-baselines3, torch (CPU index), numpy, pandas, matplotlib.
+- **Testing**: pytest (`slow` marker excluded by default), ruff (line length 120), ty.
+
+## Study Configuration (env_selection)
+- **Budgets**: MuJoCo 409,600 train steps, 50k probe steps; highway 20k train, 5k probe, 50 eval episodes.
+- **Seeds**: 6 probe seeds, 3 train seeds, 6 parallel jobs.
+- **Artifacts**: `studies/<name>/results/` committed (CSVs + `.meta.json` sidecars); `studies/<name>/data/` gitignored and regenerable.
+
+## Reference Material (read-only, outside repo)
+- **Reference implementation**: `/mnt/c/dev/DARB/dubins-waypoint` (Distribution A; source of DARB behaviour; dissertation PDF in `docs/`).
+- **VariableSpeedDubins**: https://github.com/jaydee829/VariableSpeedDubins (MIT).
+- **CoRL**: https://github.com/act3-ace/CoRL (reference only, never a dependency).
+- **dubins-rl**: do not use or copy (not publicly released).
+
+## Usage Tips
+- Organize facts by category; prefer bullet lists over tables for easy editing.
+- Prefer documented facts here over assumptions when looking up config.
+
+## SECURITY — What NOT to Store
+
+This file is committed to version control. **Never** put secrets here (passwords, API keys, tokens, `.env` contents). Store only names/locations of secrets.
