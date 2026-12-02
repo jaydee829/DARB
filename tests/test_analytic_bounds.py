@@ -1,6 +1,13 @@
 import pytest
 
-from darb.analytic.bounds import contact_range, ctrl_bound
+from darb.analytic.bounds import (
+    GridNotConvergedError,
+    GridSpec,
+    contact_range,
+    ctrl_bound,
+    forward_bound,
+    grid_max,
+)
 from darb.analytic.model import unwrapped
 
 
@@ -18,3 +25,41 @@ def test_contact_range_ant_default():
 
 def test_contact_range_reads_model():
     assert contact_range(unwrapped("Ant-v5", contact_force_range=(-2.0, 2.0))) == (-312.0, 0.0)
+
+
+def spiky_fn(q):
+    # A narrow peak that each refinement samples closer to, so the max keeps growing.
+    return 1.0 / (1e-3 + abs(q[0] - 0.5))
+
+
+def test_grid_max_converges_on_smooth_fn():
+    # Convergence is relative, so the guarantee is rel_tol of a nonzero max, not an absolute error near 0.
+    spec = GridSpec()
+    r = grid_max(lambda q: 1.0 - (q[0] - 0.3) ** 2, {0: (-1.0, 1.0)}, spec)
+    assert r.value == pytest.approx(1.0, rel=spec.rel_tol) and r.history == tuple(sorted(r.history))
+    assert r.value <= 1.0 and r.argmax[0] == pytest.approx(0.3, abs=0.25)
+
+
+def test_grid_max_raises_when_cap_hit():
+    with pytest.raises(GridNotConvergedError):
+        grid_max(spiky_fn, {0: (-1.0, 1.0)}, GridSpec(start=3, cap=5, rel_tol=1e-9))
+
+
+def test_forward_bound_hopper_labels_and_sign():
+    b = forward_bound(unwrapped("Hopper-v5"))
+    assert b.range_min == -b.range_max and b.range_max > 0 and b.max_abs_df > 0
+    assert b.range_labels == ("assumption", "grid max") and b.range_kind == "dynamics"
+
+
+def test_forward_range_reads_model():
+    u = unwrapped("Hopper-v5")
+    base = forward_bound(u).range_max
+    u.model.dof_damping[3:6] *= 2
+    assert forward_bound(u).range_max == pytest.approx(base / 2, rel=1e-6)  # v_max is linear in 1/damping
+
+
+def test_forward_df_scales_with_dt():
+    # max_abs_df is per env step: doubling frame_skip doubles it.
+    assert forward_bound(unwrapped("Hopper-v5", frame_skip=8)).max_abs_df == pytest.approx(
+        2 * forward_bound(unwrapped("Hopper-v5")).max_abs_df, rel=1e-6
+    )
