@@ -1,0 +1,45 @@
+[project]
+name = "darb"
+version = "0.1.0"
+description = "DARB reward balancing on Gymnasium and SB3"
+readme = "README.md"
+authors = [
+    { name = "Justin Merrick", email = "jaydee829@gmail.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "gymnasium[mujoco]>=1.4.0",
+    "highway-env>=1.12.2",
+    "matplotlib>=3.11.2",
+    "numpy>=2.5.5",
+    "pandas>=3.1.2",
+    "pyyaml>=6.0.4",
+    "stable-baselines3>=2.9.2",
+    "torch>=2.15.0",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.11,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+    "ty>=1.0.0",
+]
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.ruff]
+line-length = 120
+
+[tool.pytest.ini_options]
+markers = ["slow: excluded by default"]
+addopts = "-m 'not slow'"

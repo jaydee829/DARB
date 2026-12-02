@@ -1,0 +1,78 @@
+# Env-selection study, Phase B. Paths are relative to this file. Per-task entries may override
+# probe_steps, train_timesteps, train_seeds, n_envs, half_life and ppo_kwargs.
+#
+# Compute projection for Task 10 (timing smoke 2026-12-01, i7-8550U: 4 cores / 8 threads, torch 1 thread/job):
+#   train_ppo, 20k nominal steps, one process alone: Hopper 21.3 s, Walker2d 22.6 s, HalfCheetah 18.4 s,
+#   Ant 27.3 s (each actually 24,576 steps: PPO collects whole 2048 x 4-env rollouts); highway-fast-v0 744 s
+#   (env-bound, ~28 steps/s, measured while other jobs shared the CPU).
+#   Six concurrent jobs give only ~2.8x one job's throughput (6 Hopper runs: 50-54 s each vs 21-23 s alone).
+#   Probes: Hopper 3.6k / Ant 2.1k steps/s random, 1.7k / 1.2k with the trained policy; highway ~40 steps/s.
+#   Single-process work: MuJoCo training 36 runs x 409,600 steps ~ 13,400 s; highway 9 runs x 20k ~ 6,700 s;
+#   probes (6 seeds x 2 policies x 5 tasks) ~ 2,800 s; evaluation (highway 50 episodes) ~ 650 s.
+#   Total ~ 23,600 s / 2.8 ~ 8,400 s ~ 2.3 h (~3 h with 30% margin). Jobs are queued longest first (step_cost_s).
+data_dir: data
+results_dir: results
+jobs: 6
+torch_threads: 1
+
+families:
+  mujoco:
+    package: gymnasium
+    tasks:
+      Hopper-v5: {}
+      Walker2d-v5: {}
+      HalfCheetah-v5: {}
+      Ant-v5: {}
+  highway-env:
+    package: highway-env
+    tasks:
+      highway-fast-v0:
+        env_kwargs: {config: {normalize_reward: false}}
+        probe_steps: 5000
+        # Episodes are at most 30 steps and returns are noisy (stochastic traffic), so evaluate more of them.
+        # Power is still limited by 3 training seeds per arm: only large between-arm differences will show.
+        eval_episodes: 50
+        # Per-step seconds from the timing smoke (744 s / 20,736 steps); orders jobs only.
+        step_cost_s: 0.036
+        # Same number of half-lives per probe as MuJoCo (50k steps / 10k).
+        half_life: 1000
+        # Budget and hyperparameters from highway-env's SB3 PPO example (verified 2026-12-01):
+        # https://github.com/Farama-Foundation/HighwayEnv/blob/master/scripts/sb3_highway_ppo.py
+        # (highway-fast-v0, net_arch pi/vf [256, 256], batch_size 64, n_steps = batch_size * 12 // n_cpu,
+        # n_epochs 10, learning_rate 5e-4, gamma 0.8, total_timesteps 2e4). The example uses 6 SubprocVecEnv
+        # workers; here n_envs = 4, so n_steps = 64 * 12 // 4 = 192. MuJoCo tasks use SB3 PPO defaults.
+        train_timesteps: 20000
+        ppo_kwargs:
+          n_steps: 192
+          batch_size: 64
+          n_epochs: 10
+          learning_rate: 0.0005
+          gamma: 0.8
+          policy_kwargs: {net_arch: {pi: [256, 256], vf: [256, 256]}}
+
+# Six, not five: trained probe i uses default-arm policy train_seeds[i % 3], so each of the 3 policies gets 2
+# probes. Those two are not independent, so the trained-policy bootstrap resamples policies (3 units); random
+# probes are resampled per seed. With 3 units the trained CI is coarse (few distinct resamples).
+probe_seeds: [0, 1, 2, 3, 4, 5]
+probe_steps: 50000
+train_seeds: [0, 1, 2]
+# 50 PPO rollouts of 2048 steps x 4 envs; a multiple of the rollout size so the budget is what actually runs.
+train_timesteps: 409600
+n_envs: 4
+stats: [max, p99, p95, decayed_max]
+# Statistic used for the DARB arm's weights (trained-policy probes); the others are reported only.
+arm_stat: max
+# arm_variant is a theory choice reserved for the researcher; train-arms/evaluate refuse to run while it is unset.
+# Researcher ruling (2026-12-01): exclude_sparse_event_steps. all_steps counts every within-episode |Δf|; exclude_sparse_event_steps drops
+# all dense |Δf| on steps where a sparse term changes value (a crash, or a MuJoCo fall), because highway's
+# crash-step acceleration clip makes that discontinuity the dense term's max. weights.csv/kc_spread.csv report both.
+arm_variant: exclude_sparse_event_steps
+half_life: 10000
+bootstrap_resamples: 2000
+bootstrap_seed: 0
+eval_episodes: 10
+# MuJoCo per-step training seconds from the timing smoke (~22 s / 24,576 steps); used only to order jobs.
+step_cost_s: 0.0009
+# kc_spread.csv's ci_excludes_1 means ci_low > 1 + 1e-6 (darb.study.EXCLUDES_ONE_TOL); the CI columns are kept.
+# Evaluation resets use seeds eval_seed + i, disjoint from training and probe seeds.
+eval_seed: 1000

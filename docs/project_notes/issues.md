@@ -1,0 +1,48 @@
+# Work Log (Issues)
+
+This file tracks work history and ticket references.
+
+## Templates
+
+### YYYY-MM-DD - TICKET-ID: Brief Description
+- **Status**: Completed / In Progress / Blocked
+- **Description**: 1-2 line summary
+- **URL**: Link to ticket or PR
+- **Notes**: Any important context
+
+## Log
+
+<!-- Newest first. -->
+
+### 2026-12-02 - STAGE2-002: Adopt MLflow for training tracking
+- **Status**: Not started
+- **Description**: Log training runs, configs, metrics and provenance to MLflow; current `.meta.json`/`run.json` sidecars were designed to map onto a tracker.
+- **URL**: N/A
+- **Notes**: Needs its own spec (author request 2026-12-01/02).
+
+### 2026-12-02 - STAGE2-001: Human-verifiable analytic gradients for MuJoCo tasks
+- **Status**: Not started
+- **Description**: Derive max |ḟ_i| bounds for every MuJoCo component with sources tied to code lines (Gymnasium v5 env source, MuJoCo model XML), so reviewers can verify the dynamics; compare to empirical probes (`convergence.png`, `gradient_stats.csv`).
+- **URL**: N/A
+- **Notes**: Author request 2026-12-02.
+
+### 2026-12-02 - OPEN: Theory items for the author
+- **Status**: Open
+- **Description**: Check Chapter IV training logs for Position-subtask gains (wrapper gives k = (1.979, 0.021), not printed (1,1)); choose a k_c-spread threshold (report §7); possible vs reachable range for Eq. 15.
+- **URL**: `docs/theory_check.md`, `studies/env_selection/report.md`
+
+### 2026-12-02 - OPEN: Stage-1 deferred provenance gaps
+- **Status**: Open
+- **Description**: Probe sidecars lack git sha/versions; stale checks compare config only (code changes reuse old probes); absolute `config_path` in sidecars; convergence figure line occlusion, seed 0 only.
+
+### 2026-12-02 - STAGE1: Environment-selection study
+- **Status**: Completed, merged to main via PR #1 (2026-12-02)
+- **Description**: DARB package, probes, P1–P4 study, theory and cartpole checks, report recommending MuJoCo v5.
+- **URL**: https://github.com/jaydee829/DARB/pull/1, `docs/superpowers/specs/2026-12-01-env-selection-design.md`, `studies/env_selection/report.md`
+
+
+## Usage Tips
+
+- Log completed work with a ticket/PR id, date, and link so history stays traceable.
+- Keep descriptions to 1-2 lines; put longer context in the **Notes** field.
+- Archive entries older than ~3 months by manual cleanup; this log is not automated.

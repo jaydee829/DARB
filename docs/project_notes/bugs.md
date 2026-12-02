@@ -1,0 +1,48 @@
+# Bug Log
+
+This file tracks project bugs, their root causes, solutions, and prevention strategies.
+
+## Templates
+
+### YYYY-MM-DD - Brief Bug Description
+- **Issue**: What went wrong (the observable symptom)
+- **Root Cause**: Why it happened (the underlying cause, not the symptom)
+- **Solution**: How it was fixed (specific change, file, or approach)
+- **Prevention**: How to avoid it in the future
+
+## Log
+
+<!-- Newest first. -->
+
+### 2026-12-01 - highway-env random probes not reproducible
+- **Issue**: Same seed gave different highway random-policy probes.
+- **Root Cause**: highway-env replaces `action_space` on `reset()`, discarding the seeded RNG.
+- **Solution**: `collect` reseeds the action space after every reset from `default_rng(seed)` (`src/darb/probes/gradient.py`).
+- **Prevention**: `test_random_probes_reproducible_for_same_seed`; always reseed spaces after reset for third-party envs.
+
+### 2026-12-01 - Crash steps set highway's dense max |Δf|
+- **Issue**: highway `high_speed` max |Δf| (and k_c spread 2.0) came from collision steps, not controllability.
+- **Root Cause**: The crash discontinuity leaks into the dense term on the step a sparse term fires.
+- **Solution**: Report both variants; DARB arm uses `exclude_sparse_event_steps` (author ruling, `config.yaml` `arm_variant`). Spread becomes 1.018.
+- **Prevention**: Always report dense gradient stats with and without sparse-event steps.
+
+### 2026-12-01 - DARB ctrl weight ~10,000x default
+- **Issue**: Early DARB arm gave MuJoCo ctrl a weight four orders of magnitude above default.
+- **Root Cause**: Observed (tiny) ctrl range used as Eq. 15's range; deterministic trained probes barely moved ctrl.
+- **Solution**: Analytic bounds for bounded components (ctrl from action space, Ant contact from contact_force_range, excluding world body) + stochastic trained probes.
+- **Prevention**: `results/range_sensitivity.csv` shows bound-vs-observed for every bounded component.
+
+### 2026-12-01 - torch CPU index shadowed numpy
+- **Issue**: `uv sync` pulled numpy from the PyTorch CPU index.
+- **Root Cause**: Extra index applied to all packages.
+- **Solution**: `[[tool.uv.index]]` with explicit `[tool.uv.sources]` for torch only (`pyproject.toml`).
+- **Prevention**: Pin alternative indexes to named packages.
+
+
+## Usage Tips
+
+- Log bugs that are **recurring or instructive**, not every trivial typo.
+- Keep each field to 1-3 lines. Link to the PR or commit that fixed it when useful.
+- Search this file before debugging a familiar-feeling error
+  (`Grep(pattern="connection refused", path="docs/project_notes/bugs.md", -i=true)`).
+- Always lead with a date so entries stay temporally ordered.

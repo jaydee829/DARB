@@ -1,0 +1,4 @@
+.venv/
+studies/*/data/
+__pycache__/
+MUJOCO_LOG.TXT
