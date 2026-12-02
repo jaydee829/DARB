@@ -137,13 +137,21 @@ Every derived number also carries a **derivation label**:
   Its resolution is set so that refining it changes the result by under 1% (the check is reported). Unlimited
   joints get their grid over one revolution.
 
-### Total reward K *(my call)*
+### Total reward K (author ruling, 2026-12-02)
 
 `K = Σ k_gym,i · range(f_i)` over the dense terms. This is stage 1's formula (`src/darb/study.py`, `_darb_raw`),
-here with the analytic ranges. The env-level weight applied to raw `f_i` is `k_i / range_i`. Range then cancels to
-first order, so the per-step reward scale stays near the defaults even with a large analytic forward range. The
-balance against the excluded survive term in Hopper and Walker2d is preserved. The CSV reports both `k` and the
-raw env weight.
+here with the analytic ranges.
+- **It keeps the default scale on purpose, as a control.** K sets only the scale of the dense group as a whole.
+  The ratios within that group come from `k_c` alone (`k_p = 1`), so the hand-tuned weights do not affect the
+  balance DARB is judged on.
+- **K carries the designer's dense-vs-sparse scale.** This is a priority between groups (survive in Hopper,
+  Walker2d and Ant), and sparse/dense balancing is out of scope (ADR-004). Holding it at the default means that in
+  spec 3 the analytic arm differs from the default arm only in the balance within the dense group.
+- **What is preserved is the maximum possible dense reward** (Σ k_gym·range at the analytic extremes), not the
+  typical per-step reward. A loose analytic range shifts the typical reward toward the tighter terms. The
+  tightness check reports this shift.
+- The CSV reports both `k` and the raw env weight `k_i / range_i`.
+- A K free of `k_gym` is a logged future ablation (`docs/project_notes/issues.md`), not part of this spec.
 
 ### Tightness check (reported only)
 

@@ -130,6 +130,16 @@ This file documents key architectural decisions, their context, and trade-offs.
 - True worst-case bounds (energy-based) -> rejected: not hand-verifiable; HalfCheetah springs exceed motor torque.
 - Including touchdown impacts -> rejected: not controllable by the action; would collapse k_c.
 
+### ADR-014: Analytic-arm K matched to default scale (2026-12-02)
+**Decision:**
+- K = Σ k_gym·range(f) over dense terms (stage-1 formula, analytic ranges). k_gym sets only the dense group's total scale vs the sparse term; within-dense ratios come from k_c alone. Held at default as a control so the analytic arm differs from the default arm only in within-dense balance (author ruling).
+
+**Alternatives Considered:**
+- k_gym-free K (e.g. dissertation's per-type max reward, normalized budget 1 per term) -> deferred as a future ablation: it also changes the dense-vs-survive balance, confounding DARB's effect.
+
+**Consequences:**
+- Preserves the max possible dense reward, not the typical per-step reward; loose analytic ranges shift typical reward toward tighter terms (reported by the spec-1 tightness check).
+
 ## Usage Tips
 
 - Check this file **before** proposing an architectural change. If the proposal

@@ -14,6 +14,11 @@ This file tracks work history and ticket references.
 
 <!-- Newest first. -->
 
+### 2026-12-02 - FUTURE: Ablation, K independent of k_gym
+- **Status**: Idea (not scheduled)
+- **Description**: Rerun the analytic and online DARB arms with a K that doesn't use the hand-tuned weights, e.g. the dissertation's max reward per type with each normalized term budgeted at 1. This changes the dense-vs-sparse balance, so it belongs with the sparse/dense direction (roadmap direction 5).
+- **URL**: ADR-014 in `docs/project_notes/decisions.md`
+
 ### 2026-12-02 - STAGE2: Stage-2 structure agreed
 - **Status**: In progress (brainstorming spec 1)
 - **Description**: Four specs in order: (1) analytic derivations, (2) MLflow + analysis + runner breaks + passive tracker, (3) baseline runs, (4) online DARB. See ADR-008 to ADR-012.
