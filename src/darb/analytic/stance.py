@@ -38,6 +38,10 @@ _HINGE = int(mjtJoint.mjJNT_HINGE)
 # In the [rot; lin] stacking: rot y, lin x, lin z.
 _PLANAR_ROWS = np.array([1, 3, 5])
 _FREE_ROWS = np.arange(6)
+_X_AXIS = np.array([1.0, 0.0, 0.0])
+_Y_AXIS = np.array([0.0, 1.0, 0.0])
+_Z_AXIS = np.array([0.0, 0.0, 1.0])
+_ORIGIN = np.zeros(3)
 
 
 def _root_joints(model: MjModel) -> np.ndarray:
@@ -56,11 +60,17 @@ def _is_planar_root(model: MjModel, joints: np.ndarray) -> bool:
     axes = [model.jnt_axis[j] for j in joints]
     return (
         types == [_SLIDE, _SLIDE, _HINGE]
-        and np.allclose(axes[0], [1, 0, 0])
-        and np.allclose(axes[1], [0, 0, 1])
-        and np.allclose(np.abs(axes[2]), [0, 1, 0])
-        and np.allclose(model.jnt_pos[joints[2]], 0.0)
+        and _close(axes[0], _X_AXIS)
+        and _close(axes[1], _Z_AXIS)
+        and _close(np.abs(axes[2]), _Y_AXIS)
+        and _close(model.jnt_pos[joints[2]], _ORIGIN)
     )
+
+
+def _close(a: np.ndarray, b: np.ndarray) -> bool:
+    # np.allclose's tolerances without its overhead: this check runs on every grid point, and allclose's ~20 µs
+    # per call was most of the evaluation cost.
+    return bool((np.abs(a - b) <= 1e-8 + 1e-5 * np.abs(b)).all())
 
 
 def _is_free_root(model: MjModel, joints: np.ndarray) -> bool:
@@ -168,6 +178,104 @@ def weld_rows(model: MjModel) -> np.ndarray:
     raise ValueError("root is neither planar (slide x, slide z, hinge y) nor free (stop and report)")
 
 
+def leg_dofs(model: MjModel) -> np.ndarray:
+    """Returns every non-root dof: the joints of all legs, below the torso.
+
+    Args:
+        model: Compiled MuJoCo model.
+
+    Returns:
+        Sorted dof indices, e.g. Walker2d ``[3, ..., 8]``.
+
+    Raises:
+        ValueError: If body 1 is not a torso attached to the world, or a non-root joint is not a hinge.
+    """
+    root = set(root_dofs(model).tolist())
+    dofs = [d for d in range(model.nv) if d not in root]
+    for d in dofs:
+        if int(model.jnt_type[model.dof_jntid[d]]) != _HINGE:
+            raise ValueError(f"non-root dof {d} is not on a hinge joint (stop and report)")
+    return np.array(dofs, dtype=int)
+
+
+def non_chain_dofs(model: MjModel, body: int) -> np.ndarray:
+    """Returns the leg dofs off ``body``'s stance chain: the other legs' joints.
+
+    Args:
+        model: Compiled MuJoCo model.
+        body: Stance body id.
+
+    Returns:
+        Sorted dof indices; empty for a single-legged model such as Hopper.
+    """
+    return np.setdiff1d(leg_dofs(model), chain_dofs(model, body))
+
+
+def inverse_mass(model: MjModel, data: MjData) -> np.ndarray:
+    """Returns ``M⁻¹`` for MuJoCo's mass matrix ``M`` (joint armature included) at the current configuration.
+
+    Args:
+        model: Compiled MuJoCo model.
+        data: Data with current mass matrix (``mj_forward`` run).
+
+    Returns:
+        Symmetric array of shape ``(nv, nv)``.
+    """
+    mass = np.zeros((model.nv, model.nv))
+    mj_fullM(model, data, mass)
+    return np.linalg.inv(mass)
+
+
+class WeldedStance:
+    """One welded stance body, with its row and dof indices resolved once.
+
+    The bounds evaluate these maps at tens of thousands of configurations, so the model checks and index lookups
+    run here once instead of at every point. The module-level functions of the same names wrap this class.
+
+    Attributes:
+        body: Stance body id.
+        rows: Weld rows of the ``[rot; lin]`` body Jacobian (``weld_rows``).
+        root: Root dofs (``root_dofs``).
+        chain: Stance-chain dofs (``chain_dofs``).
+    """
+
+    def __init__(self, model: MjModel, body: int) -> None:
+        self._model = model
+        self.body = body
+        self.rows = weld_rows(model)
+        self.root = root_dofs(model)
+        self.chain = chain_dofs(model, body)
+        self._lin = np.isin(self.root, root_linear_dofs(model))
+
+    def jacobian(self, data: MjData) -> np.ndarray:
+        """Weld Jacobian ``J``; see ``weld_jacobian``."""
+        jacp = np.zeros((3, self._model.nv))
+        jacr = np.zeros((3, self._model.nv))
+        mj_jacBody(self._model, data, jacp, jacr, self.body)
+        return np.vstack([jacr, jacp])[self.rows]
+
+    def root_map(self, data: MjData) -> np.ndarray:
+        """Root dof speeds per chain joint speed; see ``welded_root_map``."""
+        jac = self.jacobian(data)
+        j_root = jac[:, self.root]
+        cond = np.linalg.cond(j_root)
+        if not cond < _COND_LIMIT:
+            raise ValueError(f"root weld Jacobian of body {self.body} is singular (cond {cond:.3g})")
+        return -np.linalg.solve(j_root, jac[:, self.chain])
+
+    def velocity_map(self, data: MjData) -> np.ndarray:
+        """``G``; see ``root_velocity_map``."""
+        return self.root_map(data)[self._lin]
+
+    def projected_inverse_mass(self, data: MjData, m_inv: np.ndarray | None = None) -> np.ndarray:
+        """``A``; see ``projected_inverse_mass``. Pass ``m_inv`` if ``inverse_mass`` is already computed."""
+        if m_inv is None:
+            m_inv = inverse_mass(self._model, data)
+        jac = self.jacobian(data)
+        jm = jac @ m_inv
+        return m_inv - jm.T @ np.linalg.solve(jm @ jac.T, jm)
+
+
 def weld_jacobian(model: MjModel, data: MjData, body: int) -> np.ndarray:
     """Returns the weld Jacobian ``J`` of a stance body: ``J @ qvel`` is the velocity the weld holds at zero.
 
@@ -179,10 +287,7 @@ def weld_jacobian(model: MjModel, data: MjData, body: int) -> np.ndarray:
     Returns:
         Array of shape ``(len(weld_rows(model)), nv)``, rows taken from ``[jacr; jacp]`` at the body frame origin.
     """
-    jacp = np.zeros((3, model.nv))
-    jacr = np.zeros((3, model.nv))
-    mj_jacBody(model, data, jacp, jacr, body)
-    return np.vstack([jacr, jacp])[weld_rows(model)]
+    return WeldedStance(model, body).jacobian(data)
 
 
 def welded_root_map(model: MjModel, data: MjData, body: int) -> np.ndarray:
@@ -203,19 +308,15 @@ def welded_root_map(model: MjModel, data: MjData, body: int) -> np.ndarray:
     Raises:
         ValueError: If ``J_root`` is singular (condition number above 1e10).
     """
-    jac = weld_jacobian(model, data, body)
-    j_root = jac[:, root_dofs(model)]
-    j_chain = jac[:, chain_dofs(model, body)]
-    cond = np.linalg.cond(j_root)
-    if not cond < _COND_LIMIT:
-        raise ValueError(f"root weld Jacobian of body {body} is singular (cond {cond:.3g})")
-    return -np.linalg.solve(j_root, j_chain)
+    return WeldedStance(model, body).root_map(data)
 
 
 def root_velocity_map(model: MjModel, data: MjData, body: int) -> np.ndarray:
     """Returns ``G``, mapping chain joint speeds to the forward point's linear velocity with ``body`` welded.
 
     ``G`` is the ``root_linear_dofs`` rows of ``welded_root_map``: ``G = −(J_root⁻¹ J_chain)[root-linear rows]``.
+    The joints off the chain do not move the welded foot relative to the torso, so ``G`` depends on the chain
+    joints alone.
 
     Args:
         model: Compiled MuJoCo model.
@@ -228,8 +329,7 @@ def root_velocity_map(model: MjModel, data: MjData, body: int) -> np.ndarray:
     Raises:
         ValueError: If ``J_root`` is singular.
     """
-    rows = np.isin(root_dofs(model), root_linear_dofs(model))
-    return welded_root_map(model, data, body)[rows]
+    return WeldedStance(model, body).velocity_map(data)
 
 
 def projected_inverse_mass(model: MjModel, data: MjData, body: int) -> np.ndarray:
@@ -237,7 +337,8 @@ def projected_inverse_mass(model: MjModel, data: MjData, body: int) -> np.ndarra
 
     ``J`` is the weld Jacobian of ``body``. For a generalized force ``τ``, ``A τ`` is the acceleration under the
     weld (Gauss's principle): it satisfies ``J A τ = 0`` and is what ``M⁻¹ τ`` becomes once the weld's constraint
-    force is added. Velocity-product (``J̇ q̇``) terms are dropped because the bound is on the action-driven change.
+    force is added. The weld's velocity-product (``J̇ q̇``) term is dropped as higher order: the action changes
+    ``q̇`` by zero at the start of the step, so its effect on that term is second order in ``Δt``.
 
     Args:
         model: Compiled MuJoCo model.
@@ -247,12 +348,7 @@ def projected_inverse_mass(model: MjModel, data: MjData, body: int) -> np.ndarra
     Returns:
         Symmetric array of shape ``(nv, nv)``.
     """
-    mass = np.zeros((model.nv, model.nv))
-    mj_fullM(model, data, mass)
-    m_inv = np.linalg.inv(mass)
-    jac = weld_jacobian(model, data, body)
-    jm = jac @ m_inv
-    return m_inv - jm.T @ np.linalg.solve(jm @ jac.T, jm)
+    return WeldedStance(model, body).projected_inverse_mass(data)
 
 
 def actuation_matrix(model: MjModel) -> np.ndarray:

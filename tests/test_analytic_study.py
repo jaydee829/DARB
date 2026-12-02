@@ -94,7 +94,7 @@ def test_tightness_rows_recompute_k_c_per_source_and_flag_reorder(capsys):
            "ctrl": {"max_abs_df": 0.3, "range_min": -3.0, "range_max": 0.0}}  # fmt: skip
     # probe makes forward the harder-to-move term, flipping the k_c order relative to the bound and numerics
     probe = {("T", "forward"): (9.0, 10.0), ("T", "ctrl"): (0.3, 3.0)}
-    df = run.tightness_rows("T", bounds, num, probe)
+    df = run.tightness_rows("T", bounds, K_GYM, num, probe)
     assert set(df["source"]) == {"bound", "numerical", "probe"}
     b = df[df.source == "bound"].set_index("component")
     assert b.loc["forward", "ratio_df_vs_bound"] == 1.0
@@ -107,12 +107,33 @@ def test_tightness_rows_recompute_k_c_per_source_and_flag_reorder(capsys):
     assert "REORDER" in run.reorder_warning("T", df)
 
 
+def test_tightness_rows_report_K_k_and_raw_weight_per_source():
+    num = {"forward": {"max_abs_df": 1.0, "range_min": -5.0, "range_max": 5.0},
+           "ctrl": {"max_abs_df": 0.3, "range_min": -3.0, "range_max": 0.0}}  # fmt: skip
+    probe = {("T", "forward"): (9.0, 4.0), ("T", "ctrl"): (0.3, 2.5)}
+    df = run.tightness_rows("T", BOUNDS, K_GYM, num, probe)
+    for source, g in df.groupby("source"):
+        g = g.set_index("component")
+        big_k = sum(K_GYM[c] * g.loc[c, "span"] for c in K_GYM)
+        assert list(g["K"]) == pytest.approx([big_k] * len(g)), source
+        assert g["k"].sum() == pytest.approx(big_k), source
+        assert list(g["k"]) == pytest.approx(list(big_k * g["k_c"])), source
+        assert list(g["raw_weight"]) == pytest.approx(list(g["k"] / g["span"])), source
+    # The bound rows reproduce the analytic arm exactly, so the two tables cannot drift apart.
+    arm = {r["component"]: r for r in run.analytic_arm("T", BOUNDS, K_GYM)}
+    b = df[df.source == "bound"].set_index("component")
+    for c, r in arm.items():
+        assert (b.loc[c, "K"], b.loc[c, "k"], b.loc[c, "raw_weight"]) == pytest.approx(
+            (r["K"], r["k"], r["raw_weight"])
+        )
+
+
 def test_no_reorder_when_orders_agree():
     bounds = {"forward": tb("forward", -10, 10, 2.0), "ctrl": tb("ctrl", -3, 0, 3.0)}
     num = {"forward": {"max_abs_df": 1.0, "range_min": -5.0, "range_max": 5.0},
            "ctrl": {"max_abs_df": 2.0, "range_min": -3.0, "range_max": 0.0}}  # fmt: skip
     probe = {("T", "forward"): (1.0, 10.0), ("T", "ctrl"): (2.0, 3.0)}
-    assert run.reorder_warning("T", run.tightness_rows("T", bounds, num, probe)) is None
+    assert run.reorder_warning("T", run.tightness_rows("T", bounds, K_GYM, num, probe)) is None
 
 
 def test_bounds_command_writes_csv_and_meta(tmp_path, monkeypatch):

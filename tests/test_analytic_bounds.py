@@ -12,10 +12,14 @@ from darb.analytic.bounds import (
     ctrl_bound,
     foot_wrench_sensitivity,
     forward_bound,
+    forward_rate,
     grid_max,
+    integrator_assumption,
 )
 from darb.analytic.model import unwrapped
-from darb.analytic.stance import set_configuration, stance_bodies
+from darb.analytic.stance import leg_dofs, set_configuration, stance_bodies
+
+COARSE = GridSpec(start=3, cap=9, rel_tol=1.0)
 
 
 @pytest.mark.parametrize("env_id,n", [("Hopper-v5", 3), ("Walker2d-v5", 6), ("HalfCheetah-v5", 6), ("Ant-v5", 8)])
@@ -35,8 +39,9 @@ def test_contact_range_reads_model():
 
 
 def spiky_fn(q):
-    # A narrow peak that each refinement samples closer to, so the max keeps growing.
-    return 1.0 / (1e-3 + abs(q[0] - 0.5))
+    # A narrow peak at 0.5 + 1/pi, which no dyadic grid node hits, so refinements keep landing closer to it and
+    # the max keeps growing instead of settling.
+    return 1.0 / (1e-6 + abs(q[0] - (0.5 + 1.0 / np.pi)))
 
 
 def test_grid_max_converges_on_smooth_fn():
@@ -48,28 +53,76 @@ def test_grid_max_converges_on_smooth_fn():
 
 
 def test_grid_max_raises_when_cap_hit():
+    # The cap allows five grids (3, 5, 9, 17, 33), enough for a smooth function to converge, so the spike raises
+    # because its max keeps growing, not because the cap leaves no room to settle.
+    spec = GridSpec(start=3, cap=33, rel_tol=0.01)
+    assert grid_max(lambda q: 1.0 - (q[0] - 0.3) ** 2, {0: (-1.0, 1.0)}, spec).points <= 33
     with pytest.raises(GridNotConvergedError):
-        grid_max(spiky_fn, {0: (-1.0, 1.0)}, GridSpec(start=3, cap=5, rel_tol=1e-9))
+        grid_max(spiky_fn, {0: (-1.0, 1.0)}, spec)
 
 
-def test_forward_bound_hopper_labels_and_sign():
-    b = forward_bound(unwrapped("Hopper-v5"))
-    assert b.range_min == -b.range_max and b.range_max > 0 and b.max_abs_df > 0
+@pytest.fixture(scope="module")
+def hopper_forward():
+    return forward_bound(unwrapped("Hopper-v5"))
+
+
+def test_forward_bound_hopper_labels_and_sign(hopper_forward):
+    b = hopper_forward
+    assert b.range_min == -b.range_max and b.range_max == pytest.approx(400) and b.max_abs_df > 0
     assert b.range_labels == ("assumption", "grid max") and b.range_kind == "dynamics"
+    assert b.df_labels == ("assumption", "grid max")
 
 
 def test_forward_range_reads_model():
     u = unwrapped("Hopper-v5")
-    base = forward_bound(u).range_max
+    base = forward_bound(u, COARSE).range_max
     u.model.dof_damping[3:6] *= 2
-    assert forward_bound(u).range_max == pytest.approx(base / 2, rel=1e-6)  # v_max is linear in 1/damping
+    assert forward_bound(u, COARSE).range_max == pytest.approx(base / 2, rel=1e-6)  # v_max is linear in 1/damping
 
 
 def test_forward_df_scales_with_dt():
     # max_abs_df is per env step: doubling frame_skip doubles it.
-    assert forward_bound(unwrapped("Hopper-v5", frame_skip=8)).max_abs_df == pytest.approx(
-        2 * forward_bound(unwrapped("Hopper-v5")).max_abs_df, rel=1e-6
+    assert forward_bound(unwrapped("Hopper-v5", frame_skip=8), COARSE).max_abs_df == pytest.approx(
+        2 * forward_bound(unwrapped("Hopper-v5"), COARSE).max_abs_df, rel=1e-6
     )
+
+
+def test_forward_notes_state_domain_modes_and_assumptions(hopper_forward):
+    notes = hopper_forward.notes
+    assert "sit at qpos0 during the grid" not in notes
+    assert "flight (no foot welded" in notes and "not a proof" in notes
+    for phrase in ("step-average", "2x loose", "symmetric", "vertex", "solref/solimp", "integrator RK4"):
+        assert phrase in notes, phrase
+
+
+def test_integrator_assumption_reads_model():
+    assert "explicitly" in integrator_assumption(unwrapped("Hopper-v5").model)
+    cheetah = integrator_assumption(unwrapped("HalfCheetah-v5").model)
+    assert "integrator EULER" in cheetah and "M + h*D" in cheetah and "not proven" in cheetah
+
+
+def _sampled_rate_max(env_id: str, n: int, seed: int) -> float:
+    # Every leg joint drawn uniformly over its range; the max covers each welded foot and flight.
+    u = unwrapped(env_id)
+    m, d = u.model, MjData(u.model)
+    rng = np.random.default_rng(seed)
+    modes = [*stance_bodies(m), None]
+    best = 0.0
+    for _ in range(n):
+        q = {int(dof): float(rng.uniform(*m.jnt_range[m.dof_jntid[dof]])) for dof in leg_dofs(m)}
+        set_configuration(m, d, q)
+        best = max(best, *(forward_rate(m, d, body, u.dt) for body in modes))
+    return best
+
+
+def test_forward_df_covers_sampled_configurations_fast():
+    assert forward_bound(unwrapped("Walker2d-v5"), COARSE).max_abs_df >= _sampled_rate_max("Walker2d-v5", 60, 0)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("env_id", ["Walker2d-v5", "HalfCheetah-v5"])
+def test_forward_df_covers_sampled_configurations(env_id):
+    assert forward_bound(unwrapped(env_id)).max_abs_df >= _sampled_rate_max(env_id, 300, 1)
 
 
 def test_grid_max_not_fooled_by_single_plateau():
@@ -166,6 +219,13 @@ def test_contact_bound_ant(ant_contact):
     assert 0 < b.max_abs_df <= 24.0  # 4 feet × 6 entries × at most clip² = 1
     assert b.df_labels == ("assumption", "grid max")
     assert b.range_labels == ("closed form",) and b.range_kind == "dynamics"
+
+
+def test_contact_notes_state_saturation_and_assumptions(ant_contact):
+    notes = ant_contact.notes
+    assert "sit at qpos0 during the grid" not in notes
+    assert "every entry of every foot saturates" in notes
+    assert "non-foot cfrc_ext entries" in notes and "solref/solimp" in notes
 
 
 def test_contact_bound_reads_model():

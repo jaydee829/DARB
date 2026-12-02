@@ -102,10 +102,20 @@ def probe_values(path: Path) -> dict[tuple[str, str], tuple[float, float]]:
     return {k: (float(r["max"]), float(r["observed_range"])) for k, r in g.iterrows()}
 
 
-def _source_rows(task: str, source: str, terms: Mapping[str, tuple[float, float, float, float]]) -> list[dict]:
-    """Rows for one source; ``terms`` maps component -> (range_min, range_max, span, max_abs_df)."""
+def _source_rows(
+    task: str, source: str, terms: Mapping[str, tuple[float, float, float, float]], k_gym: Mapping[str, float]
+) -> list[dict]:
+    """Rows for one source; ``terms`` maps component -> (range_min, range_max, span, max_abs_df).
+
+    ``K``, ``k`` and ``raw_weight`` use the analytic arm's helpers on this source's spans, so the bound rows match
+    ``analytic_bounds.csv`` and the other rows show the gains each set of values would give.
+    """
     w = calculate_weights({c: (0.0, t[2]) for c, t in terms.items()}, {c: t[3] for c, t in terms.items()}, del_t=1.0)
     k_c = calculate_c_gain(w)
+    spans = {c: t[2] for c, t in terms.items()}
+    big_k = sum(k_gym[c] * spans[c] for c in terms)
+    k = calculate_gain(big_k, k_c)
+    raw = darb_arm_weights(k_gym, k_c, spans, label=f"{task} {source}")
     return [
         {
             "task": task,
@@ -117,6 +127,9 @@ def _source_rows(task: str, source: str, terms: Mapping[str, tuple[float, float,
             "max_abs_df": t[3],
             "w": w[c],
             "k_c": k_c[c],
+            "K": big_k,
+            "k": k[c],
+            "raw_weight": raw[c],
         }
         for c, t in terms.items()
     ]
@@ -125,10 +138,11 @@ def _source_rows(task: str, source: str, terms: Mapping[str, tuple[float, float,
 def tightness_rows(
     task: str,
     bounds: Mapping[str, TermBound],
+    k_gym: Mapping[str, float],
     numerical: Mapping[str, Mapping[str, float]],
     probe: Mapping[tuple[str, str], tuple[float, float]],
 ) -> pd.DataFrame:
-    """Compares bound, numerical and probe values per component, recomputing w and k_c within each source.
+    """Compares bound, numerical and probe values per component, recomputing w, k_c, K, k and raw weight per source.
 
     The probe reports a span but no range ends, so its ``range_min`` and ``range_max`` are NaN.
     """
@@ -147,7 +161,7 @@ def tightness_rows(
         },
         "probe": {c: (nan, nan, probe[(task, c)][1], probe[(task, c)][0]) for c in comps},
     }
-    rows = [r for s, terms in srcs.items() for r in _source_rows(task, s, terms)]
+    rows = [r for s, terms in srcs.items() for r in _source_rows(task, s, terms, k_gym)]
     df = pd.DataFrame(rows)
     bound = df[df.source == "bound"].set_index("component")
     df["ratio_df_vs_bound"] = df.apply(lambda r: r.max_abs_df / bound.loc[r.component, "max_abs_df"], axis=1)
@@ -197,9 +211,9 @@ def cmd_tightness(study: Study, per_task: Mapping[str, tuple[dict[str, TermBound
     probe = probe_values(study.probe_stats)
     t_cfg = study.cfg["tightness"]
     frames = []
-    for task, (bounds, _) in per_task.items():
+    for task, (bounds, k_gym) in per_task.items():
         num = numerical_estimates(task, t_cfg["n_states"], t_cfg["seed"])
-        df = tightness_rows(task, bounds, num, probe)
+        df = tightness_rows(task, bounds, k_gym, num, probe)
         warn = reorder_warning(task, df)
         if warn:
             print(warn, file=sys.stderr)

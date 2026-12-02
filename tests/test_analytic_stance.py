@@ -6,6 +6,8 @@ from darb.analytic.model import unwrapped
 from darb.analytic.stance import (
     actuation_matrix,
     chain_dofs,
+    leg_dofs,
+    non_chain_dofs,
     projected_inverse_mass,
     root_dofs,
     root_linear_dofs,
@@ -53,6 +55,28 @@ def test_root_and_chain_dofs():
     assert list(root_dofs(m)) == [0, 1, 2, 3, 4, 5]
     assert list(root_linear_dofs(m)) == [0, 1, 2]
     assert list(chain_dofs(m, 10)) == [10, 11]
+
+
+def test_leg_and_non_chain_dofs():
+    m = unwrapped("Walker2d-v5").model
+    assert list(leg_dofs(m)) == [3, 4, 5, 6, 7, 8]
+    assert list(non_chain_dofs(m, m.body("foot").id)) == [6, 7, 8]
+    assert list(non_chain_dofs(unwrapped("Hopper-v5").model, stance_bodies(unwrapped("Hopper-v5").model)[0])) == []
+    assert list(non_chain_dofs(unwrapped("Ant-v5").model, 4)) == [8, 9, 10, 11, 12, 13]
+
+
+@pytest.mark.parametrize("env_id", ["Walker2d-v5", "HalfCheetah-v5", "Ant-v5"])
+def test_root_velocity_map_ignores_non_chain_joints(env_id):
+    # The speed grid covers the chain joints alone; that is valid only if the other legs cannot change G.
+    m, d = _model_data(env_id)
+    rng = np.random.default_rng(0)
+    for body in stance_bodies(m):
+        chain = _random_chain_config(m, body, rng)
+        set_configuration(m, d, chain)
+        g0 = root_velocity_map(m, d, body)
+        other = {int(dof): float(rng.uniform(*m.jnt_range[m.dof_jntid[dof]])) for dof in non_chain_dofs(m, body)}
+        set_configuration(m, d, {**chain, **other})
+        np.testing.assert_allclose(root_velocity_map(m, d, body), g0, atol=1e-12)
 
 
 def test_weld_rows():
