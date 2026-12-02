@@ -29,7 +29,7 @@ significant figures, trailing zeros dropped, ASCII minus. `tests/test_analytic_d
 every row appears in its task's table. The CSVs carry `.meta.json` provenance sidecars (git sha, config hash,
 package versions). Regenerate them with
 `uv run python studies/analytic_gradients/run.py all --config studies/analytic_gradients/config.yaml` (about 10
-min; the forward-rate domain of assumption 6 is most of it).
+min: the bounds take about 2 min, the numerical tightness simulation the rest).
 
 **Notation.**
 
