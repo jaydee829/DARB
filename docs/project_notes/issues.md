@@ -36,9 +36,9 @@ This file tracks work history and ticket references.
 - **Description**: Probe sidecars lack git sha/versions; stale checks compare config only (code changes reuse old probes); absolute `config_path` in sidecars; convergence figure line occlusion, seed 0 only.
 
 ### 2026-12-02 - STAGE1: Environment-selection study
-- **Status**: Completed (branch feat/env-selection, not yet merged)
+- **Status**: Completed, merged to main via PR #1 (2026-12-02)
 - **Description**: DARB package, probes, P1–P4 study, theory and cartpole checks, report recommending MuJoCo v5.
-- **URL**: `docs/superpowers/specs/2026-12-01-env-selection-design.md`, `studies/env_selection/report.md`
+- **URL**: https://github.com/jaydee829/DARB/pull/1, `docs/superpowers/specs/2026-12-01-env-selection-design.md`, `studies/env_selection/report.md`
 
 
 ## Usage Tips

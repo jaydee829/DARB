@@ -6,6 +6,9 @@ This file tracks important project configuration, constants, and environment det
 - **Project Name**: DARB (Dynamics-Aware Reward Balancing)
 - **Description**: Research repo porting DARB from the author's dissertation off CoRL onto Gymnasium + SB3; stage 2 estimates max gradients from experience.
 
+## Repository
+- **Remote**: https://github.com/jaydee829/DARB (`origin`); default branch `main`; work lands via PRs from feature branches.
+
 ## Local Development
 - **OS / Runtime**: WSL2 Linux, 8 CPUs, ~7 GB RAM, CPU-only training; Python 3.12 via uv.
 - **Setup**: `uv sync`; tests `uv run pytest -q` (slow: `-m slow`); lint `uv run ruff check . && uv run ruff format src tests studies`; types `uv run ty check`.
