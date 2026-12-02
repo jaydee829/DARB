@@ -120,6 +120,16 @@ This file documents key architectural decisions, their context, and trade-offs.
 **Consequences:**
 - Runs are cached per (task, arm, seed); an interruption loses only in-flight runs unless mid-run checkpoint resume is added (spec 2 decides).
 
+### ADR-013: Analytic bounds use welded stance feet, declared-limit extremes, action-driven Δf (2026-12-02)
+**Decision:**
+- Forward-velocity bound: no-slip with the stance foot welded (no rotation), max over feet, one at a time; joint-speed ceilings are gear·ctrl_max/damping, with springs, gravity and coupling stated as assumptions (author ruling, spec 1 builder check).
+- Max |Δf| counts only the change an action can cause in one step (DARB is defined via ∂s/∂a); impacts and other state-driven jumps are excluded, for every term including Ant contact.
+
+**Alternatives Considered:**
+- Point/rolling contact -> rejected: unactuated undamped pivot gives no finite bound.
+- True worst-case bounds (energy-based) -> rejected: not hand-verifiable; HalfCheetah springs exceed motor torque.
+- Including touchdown impacts -> rejected: not controllable by the action; would collapse k_c.
+
 ## Usage Tips
 
 - Check this file **before** proposing an architectural change. If the proposal
