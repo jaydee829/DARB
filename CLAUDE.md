@@ -1,6 +1,7 @@
 # CLAUDE.md
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+`AGENTS.md` carries the same rules for other AI tools; keep the two in sync when either changes.
 
 ## Purpose
 
