@@ -4,9 +4,9 @@
   "file": "arm_weights.csv",
   "file_sha256": "bc35c632a9dee17de0091e859a482fd4a3cc05197a9c61c71b69874554a6646a",
   "git_dirty": false,
-  "git_sha": "8d8b5715fd7e9571f70ef46b53448fc962735b67",
+  "git_sha": "8d2a87642cc19f67ab574b0a605238f8a54888a6",
   "python": "3.12.16",
-  "timestamp_utc": "2026-12-02T13:10:13+00:00",
+  "timestamp_utc": "2026-12-02T13:15:42+00:00",
   "versions": {
     "gymnasium": "1.4.0",
     "highway-env": "1.12.2",
