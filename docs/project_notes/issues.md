@@ -14,17 +14,22 @@ This file tracks work history and ticket references.
 
 <!-- Newest first. -->
 
+### 2026-12-02 - STAGE2: Stage-2 structure agreed
+- **Status**: In progress (brainstorming spec 1)
+- **Description**: Four specs in order: (1) analytic derivations, (2) MLflow + analysis + runner breaks + passive tracker, (3) baseline runs, (4) online DARB. See ADR-008 to ADR-012.
+- **URL**: `docs/project_notes/decisions.md`
+
 ### 2026-12-02 - STAGE2-002: Adopt MLflow for training tracking
 - **Status**: Not started
 - **Description**: Log training runs, configs, metrics and provenance to MLflow; current `.meta.json`/`run.json` sidecars were designed to map onto a tracker.
 - **URL**: N/A
-- **Notes**: Needs its own spec (author request 2026-12-01/02).
+- **Notes**: Part of stage-2 spec 2 (ADR-008).
 
 ### 2026-12-02 - STAGE2-001: Human-verifiable analytic gradients for MuJoCo tasks
 - **Status**: Not started
 - **Description**: Derive max |ḟ_i| bounds for every MuJoCo component with sources tied to code lines (Gymnasium v5 env source, MuJoCo model XML), so reviewers can verify the dynamics; compare to empirical probes (`convergence.png`, `gradient_stats.csv`).
 - **URL**: N/A
-- **Notes**: Author request 2026-12-02.
+- **Notes**: Stage-2 spec 1 (ADR-008); analytic bounds from dynamics, not probes (ADR-010).
 
 ### 2026-12-02 - OPEN: Theory items for the author
 - **Status**: Open

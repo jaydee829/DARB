@@ -76,6 +76,50 @@ This file documents key architectural decisions, their context, and trade-offs.
 - No experiment/training beyond a smoke test until reward/env code, configs and metric logging are reviewed (user rule, `~/.claude/CLAUDE.md`).
 
 
+### ADR-008: Stage 2 split into four specs (2026-12-02)
+**Context:**
+- Stage 2 = online DARB vs an analytic-gradient DARB baseline on MuJoCo v5, compared on training efficiency, gradient convergence and eval performance.
+
+**Decision:**
+- Spec 1: analytic max-gradient derivations (doc citing Gymnasium v5 code lines + model XML; tested code computing bounds from the model).
+- Spec 2: infrastructure: MLflow tracking, analysis code (paired bootstrap, IQM, convergence plots), runner scheduling/breaks, passive gradient tracker (logs only).
+- Spec 3: baseline runs: default + analytic-DARB arms, tracker in shadow mode, fixed eval start states.
+- Spec 4: online DARB: tracker updates `k_c` during training (statistic, cadence, reset/vector-env handling are research questions).
+
+**Alternatives Considered:**
+- Tracker built in spec 4 -> rejected: the baseline would need rerunning to get shadow convergence curves.
+
+**Consequences:**
+- Order is 1 -> 2 -> 3 -> 4; spec 4 reuses spec 3's seeds, so shared code (PPO settings, eval, wrappers) freezes once spec 3 runs; changing it means rerunning the baseline.
+
+### ADR-009: Online, not probe-fixed, observed gradients (2026-12-02)
+**Decision:**
+- The observed-gradient arm updates `k_c` online during training (roadmap direction 1).
+
+**Alternatives Considered:**
+- Weights fixed from a prior probe -> rejected (author): limited to wherever the probe went in state space.
+
+### ADR-010: Analytic arm uses dynamics-derived bounds, not probe observations (2026-12-02)
+**Decision:**
+- Analytic DARB uses ranges/max gradients derived from the dynamics and env code (e.g. Ant contact 78, not the 26.16 probe value); probe values are not valid for the analytic arm (author ruling).
+- Spec 1 still documents how each bound is derived and whether it is reachable (e.g. entries that can never be nonzero), so the analytic number is defensible.
+
+### ADR-011: Stage-2 seeds, budget and pairing (2026-12-02)
+**Decision:**
+- 15 seeds per arm, ~1M steps per run (to convergence; final budget set from a pilot), est. ~22 h at 6 parallel jobs for 3 arms x 4 tasks.
+- Paired seeds across arms (same seed -> same network init and early env randomness); common fixed eval episode seeds for all arms; paired bootstrap / signed-rank analysis, report between-arm correlation; IQM + bootstrap CIs (rliable practice).
+- Seeds run in blocks (0-4, 5-9, 10-14). Any seed-count change is decided from variance only, by a rule written down before seeing results.
+
+**Alternatives Considered:**
+- 3 seeds (stage 1) -> too few for comparison claims; 10 seeds -> viable fallback (~15 h).
+
+### ADR-012: Compute runs on the author's schedule (2026-12-02)
+**Decision:**
+- Runner gets a stop file (finish current runs, then stop), a `--jobs` override (e.g. 2 jobs, low priority during the day), and seed-block batches; author supplies a schedule of when the machine is needed and Claude runs within it.
+
+**Consequences:**
+- Runs are cached per (task, arm, seed); an interruption loses only in-flight runs unless mid-run checkpoint resume is added (spec 2 decides).
+
 ## Usage Tips
 
 - Check this file **before** proposing an architectural change. If the proposal
