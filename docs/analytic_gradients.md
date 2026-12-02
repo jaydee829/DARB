@@ -97,11 +97,21 @@ each bound's `notes` (`src/darb/analytic/bounds.py`), and they are repeated in `
    - Every grid in this document converged at 33 points per joint. The histories are in the CSV `notes`.
    - A grid max is a lower estimate of the max over the continuum. Convergence only says refinement stopped
      moving it.
-7. **Speed norm and non-chain joints.** The forward bounds use the norm of the forward point's linear velocity,
-   the (x, z) speed for the planar models and the 3-D speed for Ant, not its x component. The norm does not
-   change under rigid rotation of the root, so the grid only needs the chain joints, and `|v_x| ≤ ‖v‖` keeps the
-   bound valid. The cost is extra looseness. Non-chain joints sit at `qpos0` during the grid. The numerical check
-   samples every joint.
+7. **Speed norm, column sum and non-chain joints.** The forward bounds start from the norm of the forward
+   point's linear velocity, the (x, z) speed for the planar models and the 3-D speed for Ant, not its x
+   component. The norm does not change under rigid rotation of the root, so the grid only needs the chain
+   joints, and `|v_x| ≤ ‖v‖` keeps the bound valid.
+   - **The range formula is the column-norm sum**, not the max speed norm itself:
+     `v_max = max_feet max_grid Σ_j ‖G[:, j]‖ · q̇_max,j` (`forward_bound`, `src/darb/analytic/bounds.py`; the
+     spec's `Σ_j |J_j| · q̇_max,j`). By the triangle inequality, `‖G q̇‖ ≤ Σ_j ‖G[:, j]‖ · |q̇_j|`, so this is a
+     relaxation of the max speed norm over the speed box.
+   - The two are equal only when the columns of `G` are parallel. That holds for the straight-legged Hopper and
+     Walker2d (every joint moves the torso along x). It does not hold on Ant: there the hip and ankle columns are
+     orthogonal at every hip angle, so the speed-norm max is `150 · √(0.2828² + 0.5657²) = 94.87`, against the
+     column sum's 127.28. The bound gives up that tighter figure.
+   - Both steps (the norm instead of `|v_x|`, the column sum instead of the norm) add looseness, which the
+     tightness check reports.
+   - Non-chain joints sit at `qpos0` during the grid. The numerical check samples every joint.
 8. **Contact summing (Ant).** The contact set is the four feet.
    - Each foot is welded alone. The per-step change of its 6 clipped `cfrc_ext` entries is computed from the
      weld wrench, `λ = −(J M⁻¹ Jᵀ)⁻¹ J M⁻¹ B τ`, shifted to `cfrc_ext`'s com-based convention (pinned by
@@ -157,9 +167,12 @@ bound's span).
     [src:hopper.xml.leg_body] [src:hopper.xml.leg_joint]. That puts it at z = 0.6. Arm 0.65 m.
   - `foot_joint`: the foot body is at (0.13, −0.35) from the leg, and the joint is at (−0.13, 0.1) from the foot
     [src:hopper.xml.foot_body] [src:hopper.xml.foot_joint]. That puts it at (x, z) = (0, 0.1). Arm 1.15 m.
-- `v_max = 200 × (0.2 + 0.65 + 1.15) = 200 × 2.0 = 400 m/s`. The straight leg maximizes every arm (triangle
+- `v_max = max_grid Σ_j ‖G[:, j]‖ · q̇_max,j` (assumption 7), and `‖G[:, j]‖` is joint j's arm.
+  `v_max = 200 × (0.2 + 0.65 + 1.15) = 200 × 2.0 = 400 m/s`. The straight leg maximizes every arm (triangle
   inequality along the chain), and 0 lies in every joint's range (−150..0, −150..0, −45..45 degrees). So the
-  grid max attains the hand value: history 400, 400, 400 at 9, 17 and 33 points per joint.
+  grid max attains the hand value: history 400, 400, 400 at 9, 17 and 33 points per joint. With the leg straight
+  all three columns are parallel (each joint moves the torso along x), so here the column sum equals the max
+  speed norm.
 - Range `[−400, 400]`.
 
 **forward max|Δf|** (`assumption; grid max`).
@@ -218,7 +231,8 @@ bound's span).
   - left leg: the same geometry [src:walker2d.xml.thigh_left_body] [src:walker2d.xml.thigh_left_joint]
     [src:walker2d.xml.leg_left_body] [src:walker2d.xml.leg_left_joint] [src:walker2d.xml.foot_left_body]
     [src:walker2d.xml.foot_left_joint].
-- `v_max = 1000 × 2.0 = 2000 m/s` for either foot. Grid history 2000, 2000, 2000. Range `[−2000, 2000]`.
+- `v_max = max_grid Σ_j ‖G[:, j]‖ · q̇_max,j` (assumption 7) `= 1000 × 2.0 = 2000 m/s` for either foot. As
+  for Hopper, the straight-leg columns are parallel, so this equals the max speed norm. Grid history 2000, 2000, 2000. Range `[−2000, 2000]`.
 
 **forward max|Δf|** (`assumption; grid max`). Same form as Hopper, with `τ_max = 100` N·m and `a ∈ {±1}⁶`.
 Both feet give 1.534 (history 1.5331, 1.5336, 1.5341).
@@ -274,12 +288,14 @@ Both feet give 1.534 (history 1.5331, 1.5336, 1.5341).
 
 - The joint stiffnesses (240, 180, 120, 180, 120, 60 on those same lines; default 8
   [src:half_cheetah.xml.stiffness_default]) are ignored (assumption 2).
-- The lever arms depend on the bend of the leg, so `v_max` has no single closed form. The grid gives 43.76
+- `v_max = max_grid Σ_j ‖G[:, j]‖ · q̇_max,j` (assumption 7). The lever arms depend on the bend of the leg, so
+  it has no single closed form. The grid gives 43.76
   (`bfoot`) and 44.71 (`ffoot`). The bound is the larger, 44.71. Hand bracket for a reviewer, from the body
   offsets [src:half_cheetah.xml.bthigh_body] [src:half_cheetah.xml.bshin_body] [src:half_cheetah.xml.bfoot_body]
   [src:half_cheetah.xml.fthigh_body] [src:half_cheetah.xml.fshin_body] [src:half_cheetah.xml.ffoot_body]:
-  - Lower: at `qpos0`, the code's arms are 0.5, 0.422 and 0.732 m (back), giving 33.09, and 0.5, 0.433 and
-    0.645 m (front), giving 34.89.
+  - Lower: the column sum at `qpos0`. The code's arms there are 0.5, 0.422 and 0.732 m (back), giving 33.09,
+    and 0.5, 0.433 and 0.645 m (front), giving 34.89. This is the column sum, not the speed at `qpos0`: the
+    columns are not parallel, and the max speed norm there is 31.88 (back) and 33.08 (front).
   - Upper, by the triangle inequality along each chain:
     - back: arms ≤ 0.5, 0.5 + |(0.16, −0.25)| = 0.7968 and 0.7968 + |(−0.28, −0.14)| = 1.1099, so
       `20 × 2.4067 = 48.13`;
@@ -343,7 +359,12 @@ Both feet give 1.534 (history 1.5331, 1.5336, 1.5341).
     perpendicular to that axis. Arm `0.4√2 = 0.5657` m at hip angle 0.
   - A hip angle θ shortens the ankle arm to `√(0.16(1 + cos θ) − 0.08 sin²θ)` (0.5278 at ±30°). The ankle angle
     does not change either arm. 0 lies in the hip range (−30..30 degrees).
-- `v_max = 150 × (0.2√2 + 0.4√2) = 150 × 0.8485 = 127.28 m/s`. The other three legs are mirror images
+- `v_max = max_grid Σ_j ‖G[:, j]‖ · q̇_max,j` (assumption 7) `= 150 × (0.2√2 + 0.4√2) = 150 × 0.8485 =
+  127.28 m/s`, attained at hip angle 0.
+- This column sum is not attained as a speed. The hip and ankle columns are orthogonal at every hip angle, so
+  the max speed norm is `150 × √(0.08 + 0.32) = 94.87 m/s`. The bound keeps the column sum (the spec's formula)
+  and gives up this tighter figure (assumption 7).
+- The other three legs are mirror images
   [src:ant.xml.leg2_body] [src:ant.xml.aux2_body] [src:ant.xml.foot2_body] [src:ant.xml.leg3_body]
   [src:ant.xml.aux3_body] [src:ant.xml.foot3_body] [src:ant.xml.leg4_body] [src:ant.xml.aux4_body]
   [src:ant.xml.foot4_body], and all four feet give 127.279 at every grid level. Range `[−127.3, 127.3]`.
@@ -439,13 +460,16 @@ give 3.657 at every grid level.
    [src:ant.xml.motor_hip_1]. One action moves from 0 to a corner, so `max|Δf|` equals the span.
 4. **Hopper speed ceiling.** `200 rad/s` = gear 200 [src:hopper.xml.motor_thigh] × ctrl 1 / damping 1
    [src:hopper.xml.joint_default].
-5. **Hopper v_max is 400 m/s.** The straight-leg lever arms are 0.2, 0.65 and 1.15 m [src:hopper.xml.torso]
+5. **Hopper v_max is 400 m/s.** `v_max` is the column sum `Σ_j arm_j · q̇_max,j` (assumption 7). The
+   straight-leg lever arms are 0.2, 0.65 and 1.15 m [src:hopper.xml.torso]
    [src:hopper.xml.thigh_body] [src:hopper.xml.leg_body] [src:hopper.xml.leg_joint] [src:hopper.xml.foot_body]
    [src:hopper.xml.foot_joint], so `v_max = 200 × 2.0 = 400`. Walker2d is the same geometry with
    `100 / 0.1 = 1000 rad/s` [src:walker2d.xml.motor_thigh] [src:walker2d.xml.joint_default], giving 2000.
 6. **Ant v_max is 127.28 m/s.** The arms are `0.2√2` [src:ant.xml.aux1_body] [src:ant.xml.hip1_joint] and
    `0.4√2` [src:ant.xml.foot1_body] [src:ant.xml.ankle1_joint], with `q̇_max = 150 / 1`
-   [src:ant.xml.motor_hip_1] [src:ant.xml.joint_default]. So `150 × 0.6√2 = 127.28`.
+   [src:ant.xml.motor_hip_1] [src:ant.xml.joint_default]. So the column sum is `150 × 0.6√2 = 127.28`. The two
+   columns are orthogonal, so a hand recomputation of the max speed norm gives the tighter
+   `150 × √(0.08 + 0.32) = 94.87`. The bound uses the column sum (assumption 7).
 7. **HalfCheetah bracket.** The ceilings are `gear / damping` (20, 20, 20, 26.67, 20, 20)
    [src:half_cheetah.xml.motor_bthigh] [src:half_cheetah.xml.bthigh_joint] [src:half_cheetah.xml.motor_fthigh]
    [src:half_cheetah.xml.fthigh_joint]. The triangle-inequality upper brackets are 48.13 and 48.89, and the grid
