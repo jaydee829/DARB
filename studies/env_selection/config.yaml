@@ -62,11 +62,11 @@ n_envs: 4
 stats: [max, p99, p95, decayed_max]
 # Statistic used for the DARB arm's weights (trained-policy probes); the others are reported only.
 arm_stat: max
-# arm_variant is deliberately unset: it is a theory choice reserved for the researcher, and train-arms/evaluate
-# refuse to run until it is set. all_steps counts every within-episode |Δf|; exclude_sparse_event_steps drops
+# arm_variant is a theory choice reserved for the researcher; train-arms/evaluate refuse to run while it is unset.
+# Researcher ruling (2026-12-01): exclude_sparse_event_steps. all_steps counts every within-episode |Δf|; exclude_sparse_event_steps drops
 # all dense |Δf| on steps where a sparse term changes value (a crash, or a MuJoCo fall), because highway's
 # crash-step acceleration clip makes that discontinuity the dense term's max. weights.csv/kc_spread.csv report both.
-# arm_variant: all_steps
+arm_variant: exclude_sparse_event_steps
 half_life: 10000
 bootstrap_resamples: 2000
 bootstrap_seed: 0
