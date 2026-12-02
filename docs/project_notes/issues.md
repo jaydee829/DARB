@@ -31,10 +31,10 @@ This file tracks work history and ticket references.
 - **Notes**: Part of stage-2 spec 2 (ADR-008).
 
 ### 2026-12-02 - STAGE2-001: Human-verifiable analytic gradients for MuJoCo tasks
-- **Status**: Not started
+- **Status**: Completed (2026-12-02), on branch `stage2/spec1-analytic-gradients`
 - **Description**: Derive max |ḟ_i| bounds for every MuJoCo component with sources tied to code lines (Gymnasium v5 env source, MuJoCo model XML), so reviewers can verify the dynamics; compare to empirical probes (`convergence.png`, `gradient_stats.csv`).
-- **URL**: N/A
-- **Notes**: Stage-2 spec 1 (ADR-008); analytic bounds from dynamics, not probes (ADR-010).
+- **URL**: `docs/analytic_gradients.md` (citations checked against `docs/analytic_gradients_sources.yaml`), `studies/analytic_gradients/results/analytic_bounds.csv`, `studies/analytic_gradients/results/tightness.csv`, `docs/superpowers/specs/2026-12-02-analytic-gradients-design.md`
+- **Notes**: Stage-2 spec 1 (ADR-008); analytic bounds from dynamics, not probes (ADR-010). Code in `src/darb/analytic/`. k_c ordering of the bound matches numerical in all tasks; Ant probe swaps ctrl and contact.
 
 ### 2026-12-02 - OPEN: Theory items for the author
 - **Status**: Open

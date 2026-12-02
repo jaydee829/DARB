@@ -1,0 +1,117 @@
+"""Checks that the analytic-gradient derivation document cites real source lines and reports the committed values."""
+
+import re
+from pathlib import Path
+
+import gymnasium
+import numpy as np
+import pandas as pd
+import pytest
+import yaml
+from mujoco import MjData  # ty: ignore[missing-module-member]  # native stubs lack it
+
+from darb.analytic.model import unwrapped
+from darb.analytic.stance import chain_dofs, root_velocity_map, set_configuration, stance_bodies
+
+ROOT = Path(__file__).resolve().parents[1]
+DOC = ROOT / "docs" / "analytic_gradients.md"
+SOURCES = ROOT / "docs" / "analytic_gradients_sources.yaml"
+RESULTS = ROOT / "studies" / "analytic_gradients" / "results"
+GYM_DIR = Path(gymnasium.__file__).parent
+URL_PREFIX = "https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/"
+CITE = re.compile(r"\[src:([\w.-]+)\]")
+
+
+def fmt(x: float) -> str:
+    """The doc's number format: 4 significant figures, ASCII minus (the same rule the doc states)."""
+    return f"{x:.4g}"
+
+
+def sources() -> list[dict]:
+    return yaml.safe_load(SOURCES.read_text())
+
+
+def task_section(task: str) -> str:
+    """Text of the doc's ``## <task>`` section, up to the next level-2 heading."""
+    parts = re.split(r"^## ", DOC.read_text(), flags=re.MULTILINE)
+    matches = [p for p in parts if p.startswith(task)]
+    assert len(matches) == 1, f"expected one '## {task}' section, found {len(matches)}"
+    return matches[0]
+
+
+def table_rows(text: str) -> list[list[str]]:
+    return [
+        [c.strip() for c in line.strip().strip("|").split("|")] for line in text.splitlines() if line.startswith("|")
+    ]
+
+
+def test_every_source_snippet_is_at_its_line():
+    for s in sources():
+        assert s["package"] in {"gymnasium", "mujoco-xml"}, s["id"]
+        line = (GYM_DIR / s["path"]).read_text().splitlines()[s["line"] - 1]
+        assert s["snippet"] in line, s["id"]
+        assert s["url"] == f"{URL_PREFIX}{s['path']}#L{s['line']}", s["id"]
+
+
+def test_source_ids_are_unique():
+    ids = [s["id"] for s in sources()]
+    assert len(ids) == len(set(ids))
+
+
+def test_doc_cites_only_known_sources():
+    ids = {s["id"] for s in sources()}
+    cited = set(CITE.findall(DOC.read_text()))
+    assert cited and cited <= ids, sorted(cited - ids)
+
+
+def test_every_citation_links_to_its_url():
+    # Citations are reference-style links, so each needs a `[src:id]: url` definition with the YAML url.
+    text = DOC.read_text()
+    urls = {s["id"]: s["url"] for s in sources()}
+    for cid in set(CITE.findall(text)):
+        assert f"[src:{cid}]: {urls[cid]}" in text, cid
+
+
+@pytest.mark.parametrize(
+    "row",
+    pd.read_csv(RESULTS / "analytic_bounds.csv").to_dict("records"),
+    ids=lambda r: f"{r['task']}-{r['component']}",
+)
+def test_doc_values_match_results(row):
+    # The final-values row of each task section starts `| component | range min | range max | max|Δf| | w |
+    # k_c | k | raw weight |`, every number formatted with fmt().
+    want = [row["component"], *(fmt(row[c]) for c in ("range_min", "range_max", "max_abs_df", "w", "k_c", "k"))]
+    want.append(fmt(row["raw_weight"]))
+    rows = table_rows(task_section(row["task"]))
+    assert any(r[: len(want)] == want for r in rows), want
+
+
+@pytest.mark.parametrize(
+    "row",
+    pd.read_csv(RESULTS / "tightness.csv").to_dict("records"),
+    ids=lambda r: f"{r['task']}-{r['component']}-{r['source']}",
+)
+def test_doc_tightness_matches_results(row):
+    cols = ("span", "max_abs_df", "w", "k_c", "ratio_df_vs_bound", "ratio_span_vs_bound")
+    want = [row["component"], row["source"], *(fmt(row[c]) for c in cols)]
+    rows = table_rows(task_section(row["task"]))
+    assert any(r[: len(want)] == want for r in rows), want
+
+
+@pytest.mark.parametrize(
+    ("env_id", "arms"),
+    [("Hopper-v5", [0.2, 0.65, 1.15]), ("Walker2d-v5", [0.2, 0.65, 1.15]), ("Ant-v5", [0.2 * 2**0.5, 0.4 * 2**0.5])],
+)
+def test_hand_lever_arms_match_model(env_id, arms):
+    # The doc's hand checks of v_max use lever arms read off the XML at a straight leg (Ant: hip at 0, any
+    # ankle angle); this ties those numbers to the code's welded-stance map G.
+    m = unwrapped(env_id).model
+    d = MjData(m)
+    body = stance_bodies(m)[0]
+    ankle_deg = 50.0  # inside Ant's ankle range; the arms must not depend on it
+    q = {
+        int(dof): np.deg2rad(ankle_deg) if "ankle" in m.joint(m.dof_jntid[dof]).name else 0.0
+        for dof in chain_dofs(m, body)
+    }
+    set_configuration(m, d, q)
+    assert np.linalg.norm(root_velocity_map(m, d, body), axis=0) == pytest.approx(arms, rel=1e-9)
