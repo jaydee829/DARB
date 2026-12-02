@@ -15,7 +15,8 @@ table byte for byte.
 1. **Gymnasium MuJoCo v5: recommended as the stage-2 family.** All four tasks meet the spec's test for "has
    something to balance". The `k_c`-spread CI excludes 1, and on the default-weighted yardstick the P4
    reweighting arms visibly move learning: on every task some pair of arms has per-seed ranges that do not
-   overlap (§6). The family also wins the desk criteria: separable `info` components, hand-tuned constructor
+   overlap (§6). The clearest P4 effects on Hopper and Walker2d come from the equal arm (ctrl at 1000× its
+   default); the DARB and default arms overlap there. The family also wins the desk criteria: separable `info` components, hand-tuned constructor
    weights, contact dynamics with no closed-form max gradient, the widest audience, and the lowest compute cost.
    - **Ant-v5** is the main stage-2 testbed. It has three dense terms. Its contact term's analytic bound is loose
      (78 vs. 26.16 observed), and that choice alone reorders `k_c` (§5). This is exactly the kind of quantity
@@ -91,7 +92,8 @@ gives the dynamics-driven value. Trained, `max`, from [`results/weights.csv`](re
 ## 4. Gradient statistics, weights and `k_c` spread (P2/P3)
 
 Raw per-seed statistics are in [`results/gradient_stats.csv`](results/gradient_stats.csv): max, p99, p95 and
-decayed max of the per-step |Δf|, the observed range, and the analytic bounds.
+decayed max of the per-step |Δf|, the observed range, and the analytic bounds. |Δf| is per env step (Δt is one
+step), not |Δf|/Δt in seconds; `w` is unaffected because Δt cancels in Eq. 15.
 [`results/weights.csv`](results/weights.csv) has weights, gains and implied priorities for both policies, both
 variants and all four statistics. Probes ran 6 seeds × 50k steps per policy on MuJoCo and 6 × 5k on highway.
 The trained policies are the 3 default-arm P4 policies, probed twice each.
@@ -169,17 +171,21 @@ rows have only 3 units.
 
 Reading the CI flag:
 
-- **highway CIs are (near) zero-width.** right_lane's max |Δf| is 0.5 and high_speed's is 0.4913 on every seed
-  ([`results/gradient_stats.csv`](results/gradient_stats.csv)), so resampling has nothing to vary. Under
-  `all_steps` the trained `max` CI is exactly [2, 2].
+- **highway CIs under the `max` statistic are (near) zero-width.** right_lane's max |Δf| is 0.5 and high_speed's
+  is 0.4913 on every seed ([`results/gradient_stats.csv`](results/gradient_stats.csv)), so resampling has nothing
+  to vary. Under `all_steps` the trained `max` CI is exactly [2, 2]. Other statistics are not degenerate: trained
+  `all_steps` p95 is 1.17 [1.02, 1.53], and trained excluded p99 and decayed_max are 1.06 [1.02, 1.15] and
+  1.09 [1.03, 1.14].
 - **With 3 trained policies the CIs are tight and coarse.** `ci_excludes_1` is True for every row of
-  `kc_spread.csv`. That includes highway's 1.018 (trained, `max`, excluded) and 1.000956 [1.00007, 1.0027]
-  (random, `p95`, `all_steps`). The flag alone does not separate "something to balance" from "uniform". The spread
-  magnitude and P4 do.
+  `kc_spread.csv`. That includes highway's 1.018 (trained, `max`, excluded). The flag alone does not separate "something to balance" from "uniform". The spread
+  magnitude and P4 do. The same holds for random-policy rows, where the unit is the seed (n = 6): highway's
+  1.000956 [1.00007, 1.0027] (random, `p95`, `all_steps`) also excludes 1.
 - **Convergence.** [`results/figures/convergence.png`](results/figures/convergence.png) plots the running max |Δf|
   as a fraction of its final value. highway's maxima are reached almost immediately. On MuJoCo most maxima
   settle early, but several forward and contact maxima (for example Hopper random forward, and Ant forward and
-  contact) still step up late in the 50k-step probe. So the `max` statistic is not fully converged there. That
+  contact) still step up late in the 50k-step probe. The trained ctrl curves on Walker2d, HalfCheetah and Ant
+  also step up late (roughly 0.97 to 1.0 of the final value, read from the figure). The figure shows probe seed 0
+  only. So the `max` statistic is not fully converged there. That
   bears on stage 2's choice of statistic.
 
 ## 5. Implied priority and its sensitivity to the range source
@@ -189,7 +195,8 @@ priority. The corrected form is `k_gym·range/k_c`, which puts each term on DARB
 uncorrected form is `k_gym/k_c`. Both are normalized to mean 1. "All ≈ 1" would mean the hand tuning landed where
 DARB lands out of the gate. Values ≠ 1 expose hidden prioritization. From
 [`results/weights.csv`](results/weights.csv), `max`, `exclude_sparse_event_steps`. The random-policy columns
-show how sensitive the result is to which policy supplied the range of the unbounded forward term:
+show how sensitive the result is to which policy did the probing. The policy changes the gradient statistic, and
+so `w` and `k_c` of every term, as well as the range of the unbounded forward term:
 
 | Task | Component | k_gym | corrected (trained) | uncorrected (trained) | corrected (random) | uncorrected (random) |
 |---|---|---|---|---|---|---|
@@ -213,8 +220,9 @@ show how sensitive the result is to which policy supplied the range of the unbou
   0.00759 (corrected). Its default weight 0.0005 is hidden prioritization, not a controllability correction.
 - **highway**: `k_c` is nearly uniform, so the implied priority mirrors `k_gym` (0.1 and 0.4): 0.406 and 1.59.
   All ranges are 1, so corrected equals uncorrected.
-- Sensitivity to the policy that supplied the forward range is small (Ant forward, corrected: 1.71 trained vs.
-  1.65 random). Sensitivity to the statistic, corrected, trained policy, from
+- Sensitivity to the probing policy is small for the forward terms (Ant forward, corrected: 1.71 trained vs.
+  1.65 random) but not for ctrl: Walker2d ctrl uncorrected is 0.0117 trained vs. 0.00627 random, and Hopper ctrl
+  corrected is 0.0105 trained vs. 0.0145 random. Sensitivity to the statistic, corrected, trained policy, from
   [`results/weights.csv`](results/weights.csv):
 
 | Task | Component | max | p99 | p95 | decayed_max |
@@ -259,7 +267,7 @@ sides, but their `k_c` and gains can still shift through the other terms. Traine
     (under the random policy, exactly 1: `w_observed` = 1);
   - contact `k_c` drops from 0.389 (the largest) to 0.275 (the smallest);
   - the DARB raw contact weight goes from 0.0624 to 0.129;
-  - the spread falls from 1.65 to 1.51.
+  - the trained spread falls from 1.65 to 1.51 (under the random policy it rises from 1.43 to 1.53).
 
   Whether DARB's "range" should be the function's analytic range or its reachable range is an open theory
   question for stage 2.
