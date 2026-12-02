@@ -10,8 +10,11 @@ Provenance note on the worked example's weights (Eq. 20b/20c):
     normalization by the STATE range (the convention `calculate_weights` uses when
     fed `s_limit`, as `GradBalancedReward` does), not by the reward range
     (max(f)-min(f) = 1) that Eq. 15 prescribes (which would give 0.0873).
-  * w_d = 0.118 is reproduced by NEITHER convention: reward-range normalization
-    gives 5.196 and state-range normalization over d in [0, 10000] gives 5.2e-4.
+  * w_d = 0.118 does not follow from Eqs. 15/17 as published: with correct math,
+    reward-range normalization gives 5.196 and state-range normalization over
+    d in [0, 10000] gives 5.2e-4. It IS reproduced (0.11836) by the 2022 script
+    that produced the example (dubins-waypoint commit 58306376): state range,
+    p = 4, and a buggy sigmoid_derivative (docs/theory_check.md, item 2).
   * The downstream chain w -> k_c -> k (Eqs. 13-14) is exactly consistent with the
     printed values and with this module's implementation, so those tests are exact.
   The w_d discrepancy is a dissertation-provenance question, not (necessarily) a

@@ -1,5 +1,7 @@
 # Cartpole check: the DARB numbers 2.93, 1.97 and 0.186 / 0.814
 
+> **Author response (2026-12-02):** this cartpole implementation was not used in the dissertation. The findings below are acknowledged as a side case.
+
 Question from the author: check the actual values on cartpole to make sure the math is right.
 
 Sources:
