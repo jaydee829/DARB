@@ -140,6 +140,18 @@ This file documents key architectural decisions, their context, and trade-offs.
 **Consequences:**
 - Preserves the max possible dense reward, not the typical per-step reward; loose analytic ranges shift typical reward toward tighter terms (reported by the spec-1 tightness check).
 
+### ADR-015: Spec-1 implementation rulings for the analytic bounds (2026-12-02)
+**Decision (controller rulings during execution; see docs/analytic_gradients.md):**
+- Forward rate uses the weld-constrained (projected) inverse mass A = M⁻¹ − M⁻¹Jᵀ(JM⁻¹Jᵀ)⁻¹JM⁻¹ as the exact form of the welded-foot assumption; flight (A = M⁻¹) is an extra mode in the rate max.
+- Forward range is the column-norm sum Σ‖G_j‖·q̇max_j (triangle relaxation of the speed norm; Ant speed-norm max 94.87 vs 127.28 used).
+- Rate domain: converged chain grid × 3-point grid over non-chain joints, top-3 refined; a 9000-sample probe still beats it by ≤0.17% (Walker2d, HalfCheetah), stated in the doc.
+- Ant contact: 4 feet each welded alone, summed; per-entry 2d−d²; saturates at 24.
+- Numerical tightness check = direct one-step simulation |f(s,a)−f(s,0)|; mjd_transitionFD not used (single linearized substep).
+- Grid stop rule: two consecutive refinements ≤ 1%.
+
+**Consequences:**
+- All are bounds over finite domains under stated assumptions, not proofs; tightness.csv reports looseness per source.
+
 ## Usage Tips
 
 - Check this file **before** proposing an architectural change. If the proposal
