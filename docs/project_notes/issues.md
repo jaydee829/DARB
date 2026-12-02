@@ -20,7 +20,7 @@ This file tracks work history and ticket references.
 - **URL**: ADR-014 in `docs/project_notes/decisions.md`
 
 ### 2026-12-02 - STAGE2: Stage-2 structure agreed
-- **Status**: In progress (brainstorming spec 1)
+- **Status**: In progress (spec 1 done, PR #2 https://github.com/jaydee829/DARB/pull/2; spec 2 next)
 - **Description**: Four specs in order: (1) analytic derivations, (2) MLflow + analysis + runner breaks + passive tracker, (3) baseline runs, (4) online DARB. See ADR-008 to ADR-012.
 - **URL**: `docs/project_notes/decisions.md`
 
