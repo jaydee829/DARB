@@ -44,12 +44,14 @@ def test_unknown_env_raises_keyerror():
 
 
 def test_reweight_keeps_sparse_at_default():
-    base = ComponentRewardWrapper(gym.make("Hopper-v5"))
-    env = ReweightWrapper(base, {"forward": 2.0, "ctrl": 1.0})
+    # healthy_reward=3.0 differs from the equal arm's 1.0, so overwriting sparse weights to 1.0 would be caught.
+    base = ComponentRewardWrapper(gym.make("Hopper-v5", healthy_reward=3.0))
+    assert next(s for s in base.specs if s.name == "survive").weight == 3.0
+    env = ReweightWrapper(base, {"forward": 1.0, "ctrl": 1.0})
     env.reset(seed=0)
     _, r, *_, info = env.step(env.action_space.sample())
     f = info["darb_components"]
-    assert r == pytest.approx(2.0 * f["forward"] + 1.0 * f["ctrl"] + 1.0 * f["survive"])
+    assert r == pytest.approx(f["forward"] + f["ctrl"] + 3.0 * f["survive"])
 
 
 def test_reweight_rejects_sparse_and_unknown_keys():

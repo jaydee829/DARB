@@ -72,14 +72,16 @@ def test_train_ppo_is_deterministic(tmp_path, hopper_run):
 
 
 def test_make_env_reweights_dense_and_keeps_sparse_default():
-    base, rew = make_env("Hopper-v5"), make_env("Hopper-v5", {"forward": 2.0, "ctrl": 0.0})
+    # healthy_reward=3.0 so a sparse weight reset to 1.0 would change the reward.
+    base = make_env("Hopper-v5", healthy_reward=3.0)
+    rew = make_env("Hopper-v5", {"forward": 1.0, "ctrl": 1.0}, healthy_reward=3.0)
     base.reset(seed=0)
     rew.reset(seed=0)
     a = np.full(3, 0.5, dtype=np.float32)
     _, _, _, _, info = base.step(a)
     _, r, _, _, _ = rew.step(a)
     f = info["darb_components"]
-    assert r == pytest.approx(2.0 * f["forward"] + 1.0 * f["survive"])
+    assert r == pytest.approx(f["forward"] + f["ctrl"] + 3.0 * f["survive"])
 
 
 def test_make_env_highway_has_gate_and_components():
