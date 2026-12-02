@@ -40,7 +40,7 @@ from darb.probes.gradient import (
     save,
 )
 from darb.provenance import DEFAULT_PACKAGES, write_meta, write_table
-from darb.study import darb_arm_weights, equal_arm_weights, seed_mean_darb, weight_rows
+from darb.study import darb_arm_weights, equal_arm_weights, range_sensitivity_rows, seed_mean_darb, weight_rows
 from darb.training import component_env, evaluate_yardstick, load_policy, make_env, train_ppo
 
 ARMS = ("default", "equal", "darb")
@@ -435,7 +435,7 @@ def arm_weights(study: Study, task: str, variant: str | None) -> dict[str, dict[
 
 
 def cmd_weights(study: Study) -> None:
-    grad_rows, rows, spreads, arm_rows = [], [], [], []
+    grad_rows, rows, spreads, sens_rows, arm_rows = [], [], [], [], []
     chosen = study.cfg.get("arm_variant")
     if chosen is not None:
         study.arm_variant()  # validates the value
@@ -481,11 +481,14 @@ def cmd_weights(study: Study) -> None:
                     rows += [{**head, **r} for r in comp_rows]
                     unit = "policy" if policy == "trained" else "seed"
                     spreads.append({**head, **spread, "bootstrap_unit": unit})
+                    sens = range_sensitivity_rows(probes, k_gym, stat, half_life, _bounds(specs))
+                    sens_rows += [{**head, **r} for r in sens]
     # Written before the arms are built: a degenerate DARB arm raises, and the flags in these tables are how
     # the degeneracy is diagnosed.
     study.table(pd.DataFrame(grad_rows), "gradient_stats")
     study.table(pd.DataFrame(rows), "weights")
     study.table(pd.DataFrame(spreads), "kc_spread")
+    study.table(pd.DataFrame(sens_rows), "range_sensitivity")
     for task in study.tasks:
         specs = _specs(study, task)
         for arm, w in arm_weights(study, task, chosen).items():

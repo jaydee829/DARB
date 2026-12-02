@@ -153,6 +153,38 @@ def _implied(k_gym: Mapping[str, float], k_c: Mapping[str, float], ranges: Mappi
     return {c: float(v) for c, v in implied_priority(k_gym, k_c, ranges).items()}
 
 
+def _component_rows(agg: Mapping[str, Any], k_gym: Mapping[str, float], stat: str) -> list[dict[str, Any]]:
+    dense = list(k_gym)
+    k_c, ranges, w = agg["k_c"], agg["range"], agg["w"]
+    big_k = sum(k_gym[c] * ranges[c] for c in dense)
+    k = calculate_gain(big_k, k_c)
+    raw = _darb_raw(k_gym, k_c, ranges)
+    corrected = _implied(k_gym, k_c, ranges)
+    uncorrected = _implied(k_gym, k_c, None)
+    zero_kc = [c for c in dense if k_c[c] == 0]
+    reason = ""
+    if zero_kc:
+        zero_w = [c for c in dense if w[c] == 0]
+        reason = f"k_c = 0 for {zero_kc}; w = 0 (no change under {stat}) for {zero_w}"
+    return [
+        {
+            "component": c,
+            "w": w[c],
+            "k_c": k_c[c],
+            "k": float(k[c]),
+            "raw_weight": raw[c],
+            "range": ranges[c],
+            "range_source": agg["range_source"][c],
+            "k_gym": float(k_gym[c]),
+            "implied_corrected": corrected[c],
+            "implied_uncorrected": uncorrected[c],
+            "degenerate": bool(zero_kc),
+            "degenerate_reason": reason,
+        }
+        for c in dense
+    ]
+
+
 def weight_rows(
     probes: Sequence[ProbeData],
     k_gym: Mapping[str, float],
@@ -182,40 +214,12 @@ def weight_rows(
         ``n_seeds``, ``n_units``). When some ``k_c`` is 0 the implied priorities are NaN (``k_gym / k_c`` is
         unbounded) and every row of the group is flagged degenerate.
     """
-    dense = list(k_gym)
-    agg = seed_mean_darb(probes, dense, stat, half_life, bounds)
-    k_c, ranges, w = agg["k_c"], agg["range"], agg["w"]
-    big_k = sum(k_gym[c] * ranges[c] for c in dense)
-    k = calculate_gain(big_k, k_c)
-    raw = _darb_raw(k_gym, k_c, ranges)
-    corrected = _implied(k_gym, k_c, ranges)
-    uncorrected = _implied(k_gym, k_c, None)
-    zero_kc = [c for c in dense if k_c[c] == 0]
-    reason = ""
-    if zero_kc:
-        zero_w = [c for c in dense if w[c] == 0]
-        reason = f"k_c = 0 for {zero_kc}; w = 0 (no change under {stat}) for {zero_w}"
-    rows = [
-        {
-            "component": c,
-            "w": w[c],
-            "k_c": k_c[c],
-            "k": float(k[c]),
-            "raw_weight": raw[c],
-            "range": ranges[c],
-            "range_source": agg["range_source"][c],
-            "k_gym": float(k_gym[c]),
-            "implied_corrected": corrected[c],
-            "implied_uncorrected": uncorrected[c],
-            "degenerate": bool(zero_kc),
-            "degenerate_reason": reason,
-        }
-        for c in dense
-    ]
+    agg = seed_mean_darb(probes, list(k_gym), stat, half_life, bounds)
+    rows = _component_rows(agg, k_gym, stat)
     lo, hi = bootstrap_kc_spread(agg["w_per_seed"], n_resamples, rng_seed, groups=groups)
     n_units = len(probes) if groups is None else len(set(groups))
     spread = {
-        "kc_spread": kc_spread(k_c),
+        "kc_spread": kc_spread(agg["k_c"]),
         "ci_low": lo,
         "ci_high": hi,
         "ci_excludes_1": bool(lo > 1 + EXCLUDES_ONE_TOL),
@@ -223,3 +227,49 @@ def weight_rows(
         "n_units": n_units,
     }
     return rows, spread
+
+
+SENSITIVITY_QUANTITIES = ("range", "w", "k_c", "k", "raw_weight", "implied_corrected", "implied_uncorrected")
+
+
+def range_sensitivity_rows(
+    probes: Sequence[ProbeData],
+    k_gym: Mapping[str, float],
+    stat: str,
+    half_life: int,
+    bounds: Mapping[str, tuple[float, float]] | None,
+) -> list[dict[str, Any]]:
+    """Compares DARB outputs with declared analytic bounds against the observed range for every component.
+
+    Eq. 15 wants the reward function's range, which the analytic bound gives; a loose bound (one the dynamics
+    never approach) shrinks ``w`` by ``observed / bound`` and moves every downstream gain. This shows how much.
+
+    Args:
+        probes: One probe trace per seed.
+        k_gym: Default env weights of the dense components.
+        stat: Gradient statistic.
+        half_life: Half-life for ``decayed_max``.
+        bounds: Analytic component bounds, as used for ``weight_rows``.
+
+    Returns:
+        One row per component: ``range_source`` (the source on the bound basis), then each of
+        ``SENSITIVITY_QUANTITIES`` and ``kc_spread`` and ``degenerate`` with suffix ``_bound`` (bounds where
+        declared, observed otherwise: the values in ``weight_rows``) and ``_observed`` (observed range for every
+        component). Unbounded components keep their range and ``w`` on both bases; their ``k_c`` and gains still
+        shift through the bounded ones.
+    """
+    bases = {
+        "bound": _component_rows(seed_mean_darb(probes, list(k_gym), stat, half_life, bounds), k_gym, stat),
+        "observed": _component_rows(seed_mean_darb(probes, list(k_gym), stat, half_life, None), k_gym, stat),
+    }
+    spreads = {b: kc_spread({r["component"]: r["k_c"] for r in rows}) for b, rows in bases.items()}
+    out = []
+    for i, c in enumerate(k_gym):
+        row: dict[str, Any] = {"component": c, "range_source": bases["bound"][i]["range_source"]}
+        for q in (*SENSITIVITY_QUANTITIES, "degenerate"):
+            for b, rows in bases.items():
+                row[f"{q}_{b}"] = rows[i][q]
+        for b in bases:
+            row[f"kc_spread_{b}"] = spreads[b]
+        out.append(row)
+    return out

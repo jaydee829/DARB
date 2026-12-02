@@ -7,6 +7,7 @@ from darb.study import (
     darb_arm_weights,
     equal_arm_weights,
     kc_spread,
+    range_sensitivity_rows,
     seed_mean_darb,
     weight_rows,
 )
@@ -152,3 +153,22 @@ def test_spread_row_reports_unit_and_tolerant_exclusion():
     _, spread = weight_rows(SEEDS, {"a": 1.0, "b": 0.1}, "max", 10, 50, 0, groups=[0, 0])
     assert spread["n_units"] == 1 and spread["n_seeds"] == 2
     assert spread["ci_excludes_1"] is (spread["ci_low"] > 1 + 1e-6)
+
+
+def test_range_sensitivity_swaps_declared_bound_for_observed_range():
+    # b declared on (0, 2) but observed over 1: w_b goes from 1/2 (bound, as in weights.csv) to 1 (observed), the
+    # inverse of the range ratio. a has no bound, so both bases use its observed range and w_a = 5/6.
+    k_gym = {"a": 1.0, "b": 0.1}
+    rows = range_sensitivity_rows(SEEDS, k_gym, stat="max", half_life=10, bounds={"b": (0.0, 2.0)})
+    by = {r["component"]: r for r in rows}
+    assert by["b"]["range_source"] == "analytic" and by["a"]["range_source"] == "observed"
+    assert (by["b"]["range_bound"], by["b"]["range_observed"]) == pytest.approx((2.0, 1.0))
+    assert by["b"]["w_observed"] / by["b"]["w_bound"] == pytest.approx(2.0)
+    assert by["a"]["w_bound"] == by["a"]["w_observed"] == pytest.approx(5 / 6)
+    # Each basis matches weight_rows with the same bounds, so the bound columns reproduce weights.csv.
+    for bounds, suffix in (({"b": (0.0, 2.0)}, "bound"), (None, "observed")):
+        ref, spread = weight_rows(SEEDS, k_gym, "max", 10, n_resamples=10, rng_seed=0, bounds=bounds)
+        for r in ref:
+            for q in ("w", "k_c", "k", "raw_weight", "implied_corrected", "implied_uncorrected"):
+                assert by[r["component"]][f"{q}_{suffix}"] == pytest.approx(r[q])
+        assert by["a"][f"kc_spread_{suffix}"] == pytest.approx(spread["kc_spread"])
