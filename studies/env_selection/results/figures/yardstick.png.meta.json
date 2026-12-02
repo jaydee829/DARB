@@ -1,0 +1,19 @@
+{
+  "config_path": "/home/jaydee829/DARB/studies/env_selection/config.yaml",
+  "config_sha256": "aae1c3f0644c244a2c8457b92c47380048404188f4ee31724a45da7ab05a762b",
+  "file": "yardstick.png",
+  "file_sha256": "52655ddfeb23482cb71669608e0342e1e818a91512055f1f70a22d4c2db8b32e",
+  "git_dirty": false,
+  "git_sha": "8d8b5715fd7e9571f70ef46b53448fc962735b67",
+  "python": "3.12.16",
+  "timestamp_utc": "2026-12-02T13:08:48+00:00",
+  "versions": {
+    "gymnasium": "1.4.0",
+    "highway-env": "1.12.2",
+    "mujoco": "4.1.0",
+    "numpy": "2.5.5",
+    "pandas": "3.1.2",
+    "stable-baselines3": "2.9.2",
+    "torch": "2.15.0+cpu"
+  }
+}
