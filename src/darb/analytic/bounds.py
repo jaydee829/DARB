@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 import numpy as np
-from mujoco import MjData, MjModel  # ty: ignore[missing-module-member]
+from mujoco import MjData, MjModel, mj_fullM  # ty: ignore[missing-module-member]
 
 from darb.analytic.model import joint_speed_ceilings, torque_limits
 from darb.analytic.stance import (
@@ -19,6 +19,7 @@ from darb.analytic.stance import (
     root_velocity_map,
     set_configuration,
     stance_bodies,
+    weld_jacobian,
 )
 
 Label = Literal["closed form", "assumption", "grid max", "numerical"]
@@ -299,6 +300,172 @@ def forward_bound(u: Any, spec: GridSpec = GridSpec()) -> TermBound:
         range_max=v_max,
         max_abs_df=df_max,
         range_labels=("assumption", "grid max"),
+        df_labels=("assumption", "grid max"),
+        range_kind="dynamics",
+        notes=notes,
+    )
+
+
+def clip_square_change(d: float, clip: float) -> float:
+    """Largest ``|clip(F')² − clip(F)²|`` over ``|F' − F| ≤ d``, with ``clip(·)`` onto ``[−clip, clip]``.
+
+    ``g(F) = clip(F)²`` is even, flat (``clip²``) outside the clip band and steepest at the band's edges, so the
+    change is largest with F and F′ on one side of zero and F′ landing on the clip: ``clip² − (clip − e)²`` with
+    ``e = min(d, clip)``. Crossing zero only helps once ``d > clip``, and the change can never exceed the range
+    of ``g``, which is ``clip²``; both cases give ``2·e·clip − e²``.
+
+    Args:
+        d: Largest change in the unclipped value F (non-negative).
+        clip: Half-width of the symmetric clip band (positive).
+
+    Returns:
+        ``2·e·clip − e²`` with ``e = min(d, clip)``.
+    """
+    e = min(d, clip)
+    return 2.0 * e * clip - e * e
+
+
+def com_based_wrench(model: MjModel, data: MjData, body: int, wrench: np.ndarray, point: np.ndarray) -> np.ndarray:
+    """Shifts a world-frame wrench ``[torque; force]`` acting at ``point`` into ``cfrc_ext``'s convention.
+
+    MuJoCo's ``cfrc_ext[body]`` is a com-based spatial force: ``[torque; force]`` in world orientation, with the
+    torque taken about ``subtree_com[body_rootid[body]]`` (``mj_rnePostConstraint``). The force is unchanged;
+    the torque gains ``(point − c) × force``.
+
+    Args:
+        model: Compiled MuJoCo model.
+        data: Data with current kinematics (``mj_forward`` run).
+        body: Body the wrench acts on; selects the reference point ``c``.
+        wrench: Shape ``(6,)`` or ``(6, k)``, ``[torque; force]`` in world orientation, torque about ``point``.
+        point: World position the input torque is taken about.
+
+    Returns:
+        Array of the same shape as ``wrench``, torque about ``c``.
+    """
+    lever = np.asarray(point) - data.subtree_com[model.body_rootid[body]]
+    torque, force = wrench[:3], wrench[3:]
+    return np.concatenate([torque + np.cross(lever, force, axis=0), force], axis=0)
+
+
+def foot_wrench_sensitivity(model: MjModel, data: MjData, body: int) -> np.ndarray:
+    """Change in ``cfrc_ext[body]`` per unit actuator torque, with ``body`` welded alone to the ground.
+
+    The weld force is ``λ = −(J M⁻¹ Jᵀ)⁻¹ J M⁻¹ B τ``, so that ``J M⁻¹ (B τ + Jᵀ λ) = 0``. With the
+    ``[rot; lin]`` weld Jacobian at the body frame origin, ``λ`` is ``[torque; force]`` on the body about its
+    origin, in world orientation; ``com_based_wrench`` moves it to ``cfrc_ext``'s reference point.
+    Velocity-product terms are dropped because the bound is on the action-driven change.
+
+    Args:
+        model: Compiled MuJoCo model with a free root (the full 6-row weld).
+        data: Data with current kinematics and mass matrix (``mj_forward`` run).
+        body: Stance body id.
+
+    Returns:
+        Array of shape ``(6, nu)``: column ``i`` is the change in ``cfrc_ext[body]`` for unit torque on actuator i.
+
+    Raises:
+        ValueError: If the model's weld does not hold all 6 rows (not a free root).
+    """
+    jac = weld_jacobian(model, data, body)
+    if jac.shape[0] != 6:
+        raise ValueError("foot_wrench_sensitivity needs the full 6-row weld of a free-root model")
+    mass = np.zeros((model.nv, model.nv))
+    mj_fullM(model, data, mass)
+    m_inv = np.linalg.inv(mass)
+    jm = jac @ m_inv
+    lam = -np.linalg.solve(jm @ jac.T, jm @ actuation_matrix(model))
+    return com_based_wrench(model, data, body, lam, data.xpos[body])
+
+
+class _FootWrench:
+    """Per-entry ``ΔF_e`` at configurations of one welded foot, memoized, with running per-entry maxima.
+
+    The grids nest bit-exactly, so the running maxima over every evaluated point equal the maxima over the final
+    grid.
+    """
+
+    def __init__(self, model: MjModel, body: int, clip: float) -> None:
+        self._model = model
+        self._data = MjData(model)
+        self._body = body
+        self._clip = clip
+        self._chain = chain_dofs(model, body)
+        self._tau = torque_limits(model)
+        self._cache: dict[tuple[float, ...], float] = {}
+        self.entry_max = np.zeros(6)
+
+    @property
+    def chain(self) -> np.ndarray:
+        return self._chain
+
+    def clipped_change(self, q: dict[int, float]) -> float:
+        key = tuple(q[int(d)] for d in self._chain)
+        hit = self._cache.get(key)
+        if hit is None:
+            set_configuration(self._model, self._data, q)
+            delta = np.abs(foot_wrench_sensitivity(self._model, self._data, self._body)) @ self._tau
+            self.entry_max = np.maximum(self.entry_max, delta)
+            hit = self._cache[key] = sum(clip_square_change(float(x), self._clip) for x in delta)
+        return hit
+
+
+_CONTACT_ASSUMPTIONS = (
+    (
+        "each foot is welded alone (no slip, no rotation); the four feet's bounds are summed, which covers "
+        "multi-foot stances conservatively"
+    ),
+    "contact on the torso or thighs is crash/fall contact and excluded (ADR-005)",
+    "non-chain joints sit at qpos0 during the grid",
+    "max|df| is the action-driven change in the weld force relative to zero action; impacts excluded",
+    (
+        "dF_max,e is the max over the final grid of each entry; convergence is checked on the per-foot sum "
+        "sum_e clip_square_change(dF_e)"
+    ),
+)
+
+
+def contact_bound(u: Any, spec: GridSpec = GridSpec()) -> TermBound:
+    """Bounds Ant's contact term f = −Σ clip(cfrc_ext)² by its action-driven per-step change.
+
+    For each stance foot ``ΔF_max,e = max_grid Σ_i |S[e, i]| · τmax_i`` with ``S = foot_wrench_sensitivity``,
+    gridded over the foot's chain joints, and ``max_abs_df = Σ_feet Σ_e clip_square_change(ΔF_max,e, clip)``.
+
+    Args:
+        u: Unwrapped Ant env.
+        spec: Grid refinement schedule, applied per foot.
+
+    Returns:
+        The contact ``TermBound``.
+
+    Raises:
+        GridNotConvergedError: If any foot's grid reaches its cap without converging.
+    """
+    model = u.model
+    lo, hi = u._contact_force_range
+    clip = max(abs(lo), abs(hi))
+    range_min, range_max = contact_range(u)
+    total = 0.0
+    lines = [f"clip = {clip:g} (contact_force_range {lo:g}..{hi:g})."]
+    if -lo != hi:
+        lines.append("contact_force_range is asymmetric: clip = max(|lo|, |hi|), which is conservative.")
+    for body in stance_bodies(model):
+        foot = _FootWrench(model, body, clip)
+        ranges = {int(d): _joint_range(model, int(d)) for d in foot.chain}
+        result = grid_max(foot.clipped_change, ranges, spec)
+        part = sum(clip_square_change(float(x), clip) for x in foot.entry_max)
+        total += part
+        lines.append(
+            f"foot {model.body(body).name or body} (chain dofs {list(ranges)}): "
+            f"dF_max [torque; force] = {np.array2string(foot.entry_max, precision=6)}; "
+            f"sum_e clip_square_change = {part:.6g}; grid {result.points} pts/joint, history {result.history}"
+        )
+    notes = "\n".join([*lines, "Assumptions:", *(f"- {a}" for a in _CONTACT_ASSUMPTIONS)])
+    return TermBound(
+        component="contact",
+        range_min=range_min,
+        range_max=range_max,
+        max_abs_df=total,
+        range_labels=("closed form",),
         df_labels=("assumption", "grid max"),
         range_kind="dynamics",
         notes=notes,
