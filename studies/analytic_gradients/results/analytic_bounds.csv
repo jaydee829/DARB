@@ -1,50 +1,123 @@
 task,component,range_min,range_max,range_kind,range_labels,max_abs_df,df_labels,w,k_c,K,k,raw_weight,k_gym,notes
 Hopper-v5,forward,-400,400,dynamics,assumption;grid max,0.5756075059,assumption;grid max,0.0007195093824,0.9992810079,800.003,799.4278042,0.9992847552,1,"dt = 0.008 s per env step.
-foot foot (chain dofs [3, 4, 5]): v_max 400 at 33 pts/joint, history (400.0000000000001, 400.0000000000001, 400.0000000000001); max|df| 0.575608 at 33 pts/joint, history (0.5740906023843707, 0.5753891350716365, 0.57560750591822)
+foot foot (chain dofs [3, 4, 5], non-chain dofs []): v_max 400 at 33 pts/joint, history (400.0000000000001, 400.0000000000001, 400.0000000000001); max|df| 0.575608 (1 non-chain combinations, top coarse [0.574091])
+  refined dofs [3, 4, 5] with nothing held: 0.575608 at 33 pts/joint, history (0.5740906023843707, 0.5753891350716365, 0.57560750591822)
+flight (no foot welded, A = M^-1): max|df| 0.406767 (27 leg-joint combinations, top coarse [0.402768, 0.397572, 0.390287])
+  refined dofs [3, 4, 5] with nothing held: 0.406767 at 33 pts/joint, history (0.4057424371740434, 0.4067669092773956, 0.4067669092773956)
 Assumptions:
-- the stance foot is welded (no slip, no rotation), one foot at a time, max over feet
+- the stance foot is welded (no slip, no rotation), one foot at a time, max over feet; flight (no foot welded, A = M^-1) is a further mode of the max|df| max
+- the rigid weld ignores contact softness (solref/solimp)
 - joint-speed ceiling gear*max|ctrlrange|/damping; springs, gravity, coupling torques and joint-limit impulses ignored
-- non-chain joints sit at qpos0 during the grid
 - the forward point's speed norm (x-z planar, 3-D on Ant) bounds |v_x|
+- v_max grids the chain joints alone: G depends only on them, since the other joints do not move the welded foot relative to the torso (the non-chain joints sit at qpos0 there)
+- in flight, joint motion alone does not raise the forward point's speed above the welded-chain v_max (stated, not derived), so flight does not change the range
+- max|df| domain: per welded foot, the chain joints on the converged grid and the non-chain hinge joints on a 3-point grid (low, mid, high of jnt_range), every combination scored on the start-point chain grid and the top 3 refined on the converged chain grid; in flight, every leg joint on the 3-point grid, the top 3 combinations refined on the converged grid over each leg's chain in turn, the other joints held. This is still a max over a finite domain, not a proof that it bounds the continuum
 - max|df| is the action-driven velocity change relative to zero action; impacts excluded
-- A uses the plain mass matrix M (with armature), not the integrator-effective M + h*D of implicit damping; dropping the damping term only enlarges the acceleration, so the bound is conservative"
+- f is the step-average velocity dx/dt over the env step, so an action held over the step changes f by about half the end-of-step velocity change a*dt the bound uses: up to 2x loose on this account
+- the ctrl box is symmetric, so the 2^nu sign vertices of +-gear*max|ctrlrange| are its vertex set; the rate is a norm, convex in the action, so its max over the box is at a vertex
+- the weld's velocity-product (Jdot*qdot) term is dropped as higher order: the action changes qdot by zero at the start of the step, so its effect there is second order in dt
+- integrator RK4 applies joint damping explicitly, so A's M (with armature) is the mass matrix the integrator uses; no h*D term arises"
 Hopper-v5,ctrl,-3,0,dynamics,closed form,3,closed form,1,0.0007189920609,800.003,0.5751958057,0.1917319352,0.001,"One action can move from 0 to a box corner, so max|df| equals the span."
-Walker2d-v5,forward,-2000,2000,dynamics,assumption;grid max,1.534140892,assumption;grid max,0.0003835352229,0.9996166118,4000.006,3998.472445,0.9996181112,1,"dt = 0.008 s per env step.
-foot foot (chain dofs [3, 4, 5]): v_max 2000 at 33 pts/joint, history (2000.0000000000005, 2000.0000000000005, 2000.0000000000005); max|df| 1.53414 at 33 pts/joint, history (1.5330785050085545, 1.5336159033761334, 1.5341408917392871)
-foot foot_left (chain dofs [6, 7, 8]): v_max 2000 at 33 pts/joint, history (2000.0000000000005, 2000.0000000000005, 2000.0000000000005); max|df| 1.53414 at 33 pts/joint, history (1.5330785050085562, 1.5336159033761327, 1.5341408917392858)
+Walker2d-v5,forward,-2000,2000,dynamics,assumption;grid max,1.820321978,assumption;grid max,0.0004550804946,0.9995451265,4000.006,3998.186503,0.9995466258,1,"dt = 0.008 s per env step.
+foot foot (chain dofs [3, 4, 5], non-chain dofs [6, 7, 8]): v_max 2000 at 33 pts/joint, history (2000.0000000000005, 2000.0000000000005, 2000.0000000000005); max|df| 1.82032 (27 non-chain combinations, top coarse [1.817178, 1.80767, 1.800407])
+  refined dofs [3, 4, 5] with {6: -1.308997, 7: 0.0, 8: 0.0} held: 1.82032 at 33 pts/joint, history (1.8171775996208137, 1.8171775996208188, 1.820321978337316)
+  refined dofs [3, 4, 5] with {6: -1.308997, 7: 0.0, 8: 0.785398} held: 1.81316 at 33 pts/joint, history (1.8076703670132985, 1.8078020404093427, 1.8131587579433903)
+  refined dofs [3, 4, 5] with {6: -1.308997, 7: 0.0, 8: -0.785398} held: 1.8135 at 33 pts/joint, history (1.8004072168493048, 1.8041706743357098, 1.8135015864009556)
+foot foot_left (chain dofs [6, 7, 8], non-chain dofs [3, 4, 5]): v_max 2000 at 33 pts/joint, history (2000.0000000000005, 2000.0000000000005, 2000.0000000000005); max|df| 1.82032 (27 non-chain combinations, top coarse [1.817178, 1.80767, 1.800407])
+  refined dofs [6, 7, 8] with {3: -1.308997, 4: 0.0, 5: 0.0} held: 1.82032 at 33 pts/joint, history (1.8171775996208117, 1.8171775996208117, 1.8203219783373195)
+  refined dofs [6, 7, 8] with {3: -1.308997, 4: 0.0, 5: 0.785398} held: 1.81316 at 33 pts/joint, history (1.8076703670132885, 1.8078020404093311, 1.8131587579433894)
+  refined dofs [6, 7, 8] with {3: -1.308997, 4: 0.0, 5: -0.785398} held: 1.8135 at 33 pts/joint, history (1.8004072168492964, 1.8041706743357122, 1.8135015864009572)
+flight (no foot welded, A = M^-1): max|df| 1.80077 (729 leg-joint combinations, top coarse [1.80012, 1.791502, 1.791502])
+  refined dofs [3, 4, 5] with {6: -1.308997, 7: 0.0, 8: 0.0} held: 1.80077 at 33 pts/joint, history (1.8007658092232688, 1.8007658092232688, 1.8007658092232688)
+  refined dofs [6, 7, 8] with {3: -1.308997, 4: 0.0, 5: 0.0} held: 1.80077 at 33 pts/joint, history (1.8007658092232566, 1.8007658092232566, 1.8007658092232566)
+  refined dofs [6, 7, 8] with {3: -1.308997, 4: 0.0, 5: 0.785398} held: 1.79213 at 33 pts/joint, history (1.792132220694294, 1.792132220694294, 1.792132220694294)
+  refined dofs [3, 4, 5] with {6: -1.308997, 7: 0.0, 8: 0.785398} held: 1.79213 at 33 pts/joint, history (1.7921322206942951, 1.7921322206942951, 1.7921322206942951)
 Assumptions:
-- the stance foot is welded (no slip, no rotation), one foot at a time, max over feet
+- the stance foot is welded (no slip, no rotation), one foot at a time, max over feet; flight (no foot welded, A = M^-1) is a further mode of the max|df| max
+- the rigid weld ignores contact softness (solref/solimp)
 - joint-speed ceiling gear*max|ctrlrange|/damping; springs, gravity, coupling torques and joint-limit impulses ignored
-- non-chain joints sit at qpos0 during the grid
 - the forward point's speed norm (x-z planar, 3-D on Ant) bounds |v_x|
+- v_max grids the chain joints alone: G depends only on them, since the other joints do not move the welded foot relative to the torso (the non-chain joints sit at qpos0 there)
+- in flight, joint motion alone does not raise the forward point's speed above the welded-chain v_max (stated, not derived), so flight does not change the range
+- max|df| domain: per welded foot, the chain joints on the converged grid and the non-chain hinge joints on a 3-point grid (low, mid, high of jnt_range), every combination scored on the start-point chain grid and the top 3 refined on the converged chain grid; in flight, every leg joint on the 3-point grid, the top 3 combinations refined on the converged grid over each leg's chain in turn, the other joints held. This is still a max over a finite domain, not a proof that it bounds the continuum
 - max|df| is the action-driven velocity change relative to zero action; impacts excluded
-- A uses the plain mass matrix M (with armature), not the integrator-effective M + h*D of implicit damping; dropping the damping term only enlarges the acceleration, so the bound is conservative"
-Walker2d-v5,ctrl,-6,0,dynamics,closed form,6,closed form,1,0.0003833881801,4000.006,1.533555021,0.2555925034,0.001,"One action can move from 0 to a box corner, so max|df| equals the span."
-HalfCheetah-v5,forward,-44.71101725,44.71101725,dynamics,assumption;grid max,4.952068447,assumption;grid max,0.05537861529,0.9475272528,90.0220345,85.29833104,0.9538849291,1,"dt = 0.05 s per env step.
-foot bfoot (chain dofs [3, 4, 5]): v_max 43.759 at 33 pts/joint, history (43.75896406573827, 43.75896406573827, 43.75896406573827); max|df| 4.95207 at 33 pts/joint, history (4.952068446974941, 4.952068446974941, 4.952068446974941)
-foot ffoot (chain dofs [6, 7, 8]): v_max 44.711 at 33 pts/joint, history (44.70104927466556, 44.707013405839064, 44.71101724858977); max|df| 4.73261 at 33 pts/joint, history (4.731341138685958, 4.7319601969036365, 4.732614749224997)
+- f is the step-average velocity dx/dt over the env step, so an action held over the step changes f by about half the end-of-step velocity change a*dt the bound uses: up to 2x loose on this account
+- the ctrl box is symmetric, so the 2^nu sign vertices of +-gear*max|ctrlrange| are its vertex set; the rate is a norm, convex in the action, so its max over the box is at a vertex
+- the weld's velocity-product (Jdot*qdot) term is dropped as higher order: the action changes qdot by zero at the start of the step, so its effect there is second order in dt
+- integrator RK4 applies joint damping explicitly, so A's M (with armature) is the mass matrix the integrator uses; no h*D term arises"
+Walker2d-v5,ctrl,-6,0,dynamics,closed form,6,closed form,1,0.0004548734905,4000.006,1.819496691,0.3032494486,0.001,"One action can move from 0 to a box corner, so max|df| equals the span."
+HalfCheetah-v5,forward,-44.71101725,44.71101725,dynamics,assumption;grid max,5.169440568,assumption;grid max,0.05780947165,0.945349826,90.0220345,85.10231465,0.9516928924,1,"dt = 0.05 s per env step.
+foot bfoot (chain dofs [3, 4, 5], non-chain dofs [6, 7, 8]): v_max 43.759 at 33 pts/joint, history (43.75896406573827, 43.75896406573827, 43.75896406573827); max|df| 5.16944 (27 non-chain combinations, top coarse [5.169441, 5.164511, 5.155381])
+  refined dofs [3, 4, 5] with {6: -1.0, 7: -1.2, 8: -0.5} held: 5.16944 at 33 pts/joint, history (5.169440567849249, 5.16944056784925, 5.169440567849254)
+  refined dofs [3, 4, 5] with {6: -1.0, 7: -1.2, 8: 0.0} held: 5.16451 at 33 pts/joint, history (5.164511339778381, 5.164511339778384, 5.164511339778386)
+  refined dofs [3, 4, 5] with {6: -1.0, 7: -1.2, 8: 0.5} held: 5.15538 at 33 pts/joint, history (5.15538130411363, 5.15538130411363, 5.15538130411363)
+foot ffoot (chain dofs [6, 7, 8], non-chain dofs [3, 4, 5]): v_max 44.711 at 33 pts/joint, history (44.70104927466556, 44.707013405839064, 44.71101724858977); max|df| 5.11368 (27 non-chain combinations, top coarse [5.108364, 5.067292, 5.066148])
+  refined dofs [6, 7, 8] with {3: 1.05, 4: 0.785, 5: -0.4} held: 5.11368 at 33 pts/joint, history (5.108363824273823, 5.113228645460725, 5.113679350979614)
+  refined dofs [6, 7, 8] with {3: 1.05, 4: 0.785, 5: 0.785} held: 5.0691 at 33 pts/joint, history (5.067292052543248, 5.068212580619084, 5.0690991738518445)
+  refined dofs [6, 7, 8] with {3: 1.05, 4: 0.785, 5: 0.1925} held: 5.07298 at 33 pts/joint, history (5.066147902235823, 5.071789735462702, 5.072978312838505)
+flight (no foot welded, A = M^-1): max|df| 4.14492 (729 leg-joint combinations, top coarse [4.116929, 4.116713, 4.112556])
+  refined dofs [3, 4, 5] with {6: -0.15, 7: -1.2, 8: -0.5} held: 4.11772 at 33 pts/joint, history (4.116928969816085, 4.117617752309193, 4.117720980348108)
+  refined dofs [6, 7, 8] with {3: 1.05, 4: 0.785, 5: -0.4} held: 4.14492 at 33 pts/joint, history (4.140629864571357, 4.144362079179622, 4.144916238993473)
+  refined dofs [3, 4, 5] with {6: -0.15, 7: -1.2, 8: 0.0} held: 4.11746 at 33 pts/joint, history (4.116713085767434, 4.117309634801589, 4.117462230804356)
+  refined dofs [3, 4, 5] with {6: -0.15, 7: -1.2, 8: 0.5} held: 4.11323 at 33 pts/joint, history (4.112555751223316, 4.112986158274228, 4.11322808884707)
 Assumptions:
-- the stance foot is welded (no slip, no rotation), one foot at a time, max over feet
+- the stance foot is welded (no slip, no rotation), one foot at a time, max over feet; flight (no foot welded, A = M^-1) is a further mode of the max|df| max
+- the rigid weld ignores contact softness (solref/solimp)
 - joint-speed ceiling gear*max|ctrlrange|/damping; springs, gravity, coupling torques and joint-limit impulses ignored
-- non-chain joints sit at qpos0 during the grid
 - the forward point's speed norm (x-z planar, 3-D on Ant) bounds |v_x|
+- v_max grids the chain joints alone: G depends only on them, since the other joints do not move the welded foot relative to the torso (the non-chain joints sit at qpos0 there)
+- in flight, joint motion alone does not raise the forward point's speed above the welded-chain v_max (stated, not derived), so flight does not change the range
+- max|df| domain: per welded foot, the chain joints on the converged grid and the non-chain hinge joints on a 3-point grid (low, mid, high of jnt_range), every combination scored on the start-point chain grid and the top 3 refined on the converged chain grid; in flight, every leg joint on the 3-point grid, the top 3 combinations refined on the converged grid over each leg's chain in turn, the other joints held. This is still a max over a finite domain, not a proof that it bounds the continuum
 - max|df| is the action-driven velocity change relative to zero action; impacts excluded
-- A uses the plain mass matrix M (with armature), not the integrator-effective M + h*D of implicit damping; dropping the damping term only enlarges the acceleration, so the bound is conservative"
-HalfCheetah-v5,ctrl,-6,0,dynamics,closed form,6,closed form,1,0.05247274721,90.0220345,4.72370346,0.7872839099,0.1,"One action can move from 0 to a box corner, so max|df| equals the span."
-Ant-v5,forward,-127.2792206,127.2792206,dynamics,assumption;grid max,3.657425215,assumption;grid max,0.01436772317,0.4945661608,258.5974412,127.8935437,0.502413289,1,"dt = 0.05 s per env step.
-foot 4 (chain dofs [6, 7]): v_max 127.279 at 33 pts/joint, history (127.27922061357856, 127.27922061357856, 127.27922061357856); max|df| 3.65743 at 33 pts/joint, history (3.657425214699712, 3.657425214699712, 3.657425214699712)
-foot 7 (chain dofs [8, 9]): v_max 127.279 at 33 pts/joint, history (127.27922061357856, 127.27922061357856, 127.27922061357856); max|df| 3.65743 at 33 pts/joint, history (3.657425214699712, 3.657425214699712, 3.657425214699712)
-foot 10 (chain dofs [10, 11]): v_max 127.279 at 33 pts/joint, history (127.27922061357856, 127.27922061357856, 127.27922061357856); max|df| 3.65743 at 33 pts/joint, history (3.657425214699712, 3.657425214699712, 3.657425214699712)
-foot 13 (chain dofs [12, 13]): v_max 127.279 at 33 pts/joint, history (127.27922061357856, 127.27922061357856, 127.27922061357856); max|df| 3.65743 at 33 pts/joint, history (3.657425214699712, 3.657425214699712, 3.657425214699712)
+- f is the step-average velocity dx/dt over the env step, so an action held over the step changes f by about half the end-of-step velocity change a*dt the bound uses: up to 2x loose on this account
+- the ctrl box is symmetric, so the 2^nu sign vertices of +-gear*max|ctrlrange| are its vertex set; the rate is a norm, convex in the action, so its max over the box is at a vertex
+- the weld's velocity-product (Jdot*qdot) term is dropped as higher order: the action changes qdot by zero at the start of the step, so its effect there is second order in dt
+- integrator EULER treats joint damping implicitly, so the step's effective mass is M + h*D; A uses the plain M (with armature). M + h*D >= M in the Loewner order gives (M + h*D)^-1 <= M^-1, but that is not proven to carry over to the root-linear rows of the projected A; it is checked numerically on HalfCheetah (docs/analytic_gradients.md)"
+HalfCheetah-v5,ctrl,-6,0,dynamics,closed form,6,closed form,1,0.05465017396,90.0220345,4.919719846,0.8199533076,0.1,"One action can move from 0 to a box corner, so max|df| equals the span."
+Ant-v5,forward,-127.2792206,127.2792206,dynamics,assumption;grid max,3.738509805,assumption;grid max,0.01468625353,0.4944470313,258.5974412,127.8627371,0.5022922693,1,"dt = 0.05 s per env step.
+foot 4 (chain dofs [6, 7], non-chain dofs [8, 9, 10, 11, 12, 13]): v_max 127.279 at 33 pts/joint, history (127.27922061357856, 127.27922061357856, 127.27922061357856); max|df| 3.73851 (729 non-chain combinations, top coarse [3.738166, 3.738166, 3.733978])
+  refined dofs [6, 7] with {8: -0.523599, 9: -0.523599, 10: -0.523599, 11: -1.22173, 12: 0.523599, 13: 0.523599} held: 3.73851 at 33 pts/joint, history (3.738166101924391, 3.738166101924391, 3.7385098052941785)
+  refined dofs [6, 7] with {8: -0.523599, 9: -0.523599, 10: 0.523599, 11: -1.22173, 12: 0.523599, 13: 0.523599} held: 3.73851 at 33 pts/joint, history (3.738166101924391, 3.738166101924391, 3.7385098052941794)
+  refined dofs [6, 7] with {8: -0.523599, 9: -0.523599, 10: 0.523599, 11: -1.22173, 12: 0.523599, 13: 0.872665} held: 3.73398 at 33 pts/joint, history (3.7339777331980195, 3.7339777331980195, 3.7339777331980195)
+foot 7 (chain dofs [8, 9], non-chain dofs [6, 7, 10, 11, 12, 13]): v_max 127.279 at 33 pts/joint, history (127.27922061357856, 127.27922061357856, 127.27922061357856); max|df| 3.73851 (729 non-chain combinations, top coarse [3.738166, 3.738166, 3.733978])
+  refined dofs [8, 9] with {6: 0.523599, 7: 0.523599, 10: -0.523599, 11: -0.523599, 12: -0.523599, 13: 1.22173} held: 3.73851 at 33 pts/joint, history (3.7381661019243917, 3.7381661019243917, 3.7385098052941785)
+  refined dofs [8, 9] with {6: 0.523599, 7: 0.523599, 10: -0.523599, 11: -0.523599, 12: 0.523599, 13: 1.22173} held: 3.73851 at 33 pts/joint, history (3.738166101924391, 3.738166101924391, 3.7385098052941785)
+  refined dofs [8, 9] with {6: 0.523599, 7: 0.523599, 10: -0.523599, 11: -0.872665, 12: -0.523599, 13: 1.22173} held: 3.73398 at 33 pts/joint, history (3.7339777331980195, 3.7339777331980195, 3.7339777331980195)
+foot 10 (chain dofs [10, 11], non-chain dofs [6, 7, 8, 9, 12, 13]): v_max 127.279 at 33 pts/joint, history (127.27922061357856, 127.27922061357856, 127.27922061357856); max|df| 3.73851 (729 non-chain combinations, top coarse [3.738166, 3.738166, 3.733978])
+  refined dofs [10, 11] with {6: -0.523599, 7: 1.22173, 8: 0.523599, 9: -0.523599, 12: -0.523599, 13: 0.523599} held: 3.73851 at 33 pts/joint, history (3.738166101924391, 3.738166101924391, 3.7385098052941794)
+  refined dofs [10, 11] with {6: 0.523599, 7: 1.22173, 8: 0.523599, 9: -0.523599, 12: -0.523599, 13: 0.523599} held: 3.73851 at 33 pts/joint, history (3.738166101924391, 3.7381661019243917, 3.7385098052941785)
+  refined dofs [10, 11] with {6: 0.523599, 7: 1.22173, 8: 0.523599, 9: -0.872665, 12: -0.523599, 13: 0.523599} held: 3.73398 at 33 pts/joint, history (3.7339777331980195, 3.7339777331980195, 3.7339777331980195)
+foot 13 (chain dofs [12, 13], non-chain dofs [6, 7, 8, 9, 10, 11]): v_max 127.279 at 33 pts/joint, history (127.27922061357856, 127.27922061357856, 127.27922061357856); max|df| 3.73851 (729 non-chain combinations, top coarse [3.738166, 3.738166, 3.733978])
+  refined dofs [12, 13] with {6: -0.523599, 7: 0.523599, 8: -0.523599, 9: -1.22173, 10: 0.523599, 11: -0.523599} held: 3.73851 at 33 pts/joint, history (3.738166101924391, 3.738166101924391, 3.7385098052941785)
+  refined dofs [12, 13] with {6: -0.523599, 7: 0.523599, 8: 0.523599, 9: -1.22173, 10: 0.523599, 11: -0.523599} held: 3.73851 at 33 pts/joint, history (3.738166101924391, 3.738166101924391, 3.7385098052941794)
+  refined dofs [12, 13] with {6: -0.523599, 7: 0.872665, 8: -0.523599, 9: -1.22173, 10: 0.523599, 11: -0.523599} held: 3.73398 at 33 pts/joint, history (3.7339777331980195, 3.7339777331980195, 3.7339777331980195)
+flight (no foot welded, A = M^-1): max|df| 1.31951 (6561 leg-joint combinations, top coarse [1.31951, 1.31951, 1.277493])
+  refined dofs [6, 7] with {8: 0.523599, 9: -0.523599, 10: -0.523599, 11: -0.523599, 12: 0.523599, 13: 0.523599} held: 1.31951 at 33 pts/joint, history (1.3195102346556031, 1.3195102346556031, 1.3195102346556031)
+  refined dofs [8, 9] with {6: -0.523599, 7: 0.523599, 10: -0.523599, 11: -0.523599, 12: 0.523599, 13: 0.523599} held: 1.31951 at 33 pts/joint, history (1.3195102346556031, 1.3195102346556031, 1.3195102346556031)
+  refined dofs [10, 11] with {6: -0.523599, 7: 0.523599, 8: 0.523599, 9: -0.523599, 12: 0.523599, 13: 0.523599} held: 1.31951 at 33 pts/joint, history (1.3195102346556031, 1.3195102346556031, 1.3195102346556031)
+  refined dofs [12, 13] with {6: -0.523599, 7: 0.523599, 8: 0.523599, 9: -0.523599, 10: -0.523599, 11: -0.523599} held: 1.31951 at 33 pts/joint, history (1.3195102346556031, 1.3195102346556031, 1.3195102346556031)
+  refined dofs [6, 7] with {8: -0.523599, 9: -0.523599, 10: 0.523599, 11: -0.523599, 12: -0.523599, 13: 0.523599} held: 1.31951 at 33 pts/joint, history (1.3195102346556031, 1.3195102346556031, 1.3195102346556031)
+  refined dofs [8, 9] with {6: 0.523599, 7: 0.523599, 10: 0.523599, 11: -0.523599, 12: -0.523599, 13: 0.523599} held: 1.31951 at 33 pts/joint, history (1.3195102346556031, 1.3195102346556031, 1.3195102346556031)
+  refined dofs [10, 11] with {6: 0.523599, 7: 0.523599, 8: -0.523599, 9: -0.523599, 12: -0.523599, 13: 0.523599} held: 1.31951 at 33 pts/joint, history (1.3195102346556031, 1.3195102346556031, 1.3195102346556031)
+  refined dofs [12, 13] with {6: 0.523599, 7: 0.523599, 8: -0.523599, 9: -0.523599, 10: 0.523599, 11: -0.523599} held: 1.31951 at 33 pts/joint, history (1.3195102346556031, 1.3195102346556031, 1.3195102346556031)
+  refined dofs [6, 7] with {8: 0.523599, 9: -0.872665, 10: -0.523599, 11: -0.523599, 12: 0.523599, 13: 0.523599} held: 1.27749 at 33 pts/joint, history (1.2774928898278566, 1.2774928898278566, 1.2774928898278566)
+  refined dofs [10, 11] with {6: -0.523599, 7: 0.523599, 8: 0.523599, 9: -0.872665, 12: 0.523599, 13: 0.523599} held: 1.27749 at 33 pts/joint, history (1.2774928898278566, 1.2774928898278566, 1.2774928898278566)
+  refined dofs [12, 13] with {6: -0.523599, 7: 0.523599, 8: 0.523599, 9: -0.872665, 10: -0.523599, 11: -0.523599} held: 1.27749 at 33 pts/joint, history (1.2774928898278566, 1.2774928898278566, 1.2774928898278566)
 Assumptions:
-- the stance foot is welded (no slip, no rotation), one foot at a time, max over feet
+- the stance foot is welded (no slip, no rotation), one foot at a time, max over feet; flight (no foot welded, A = M^-1) is a further mode of the max|df| max
+- the rigid weld ignores contact softness (solref/solimp)
 - joint-speed ceiling gear*max|ctrlrange|/damping; springs, gravity, coupling torques and joint-limit impulses ignored
-- non-chain joints sit at qpos0 during the grid
 - the forward point's speed norm (x-z planar, 3-D on Ant) bounds |v_x|
+- v_max grids the chain joints alone: G depends only on them, since the other joints do not move the welded foot relative to the torso (the non-chain joints sit at qpos0 there)
+- in flight, joint motion alone does not raise the forward point's speed above the welded-chain v_max (stated, not derived), so flight does not change the range
+- max|df| domain: per welded foot, the chain joints on the converged grid and the non-chain hinge joints on a 3-point grid (low, mid, high of jnt_range), every combination scored on the start-point chain grid and the top 3 refined on the converged chain grid; in flight, every leg joint on the 3-point grid, the top 3 combinations refined on the converged grid over each leg's chain in turn, the other joints held. This is still a max over a finite domain, not a proof that it bounds the continuum
 - max|df| is the action-driven velocity change relative to zero action; impacts excluded
-- A uses the plain mass matrix M (with armature), not the integrator-effective M + h*D of implicit damping; dropping the damping term only enlarges the acceleration, so the bound is conservative"
-Ant-v5,ctrl,-8,0,dynamics,closed form,8,closed form,1,0.1218023476,258.5974412,31.49777543,3.937221928,0.5,"One action can move from 0 to a box corner, so max|df| equals the span."
-Ant-v5,contact,-78,0,dynamics,closed form,24,assumption;grid max,0.3076923077,0.3836314916,258.5974412,99.20612209,1.27187336,0.0005,"clip = 1 (contact_force_range -1..1).
+- f is the step-average velocity dx/dt over the env step, so an action held over the step changes f by about half the end-of-step velocity change a*dt the bound uses: up to 2x loose on this account
+- the ctrl box is symmetric, so the 2^nu sign vertices of +-gear*max|ctrlrange| are its vertex set; the rate is a norm, convex in the action, so its max over the box is at a vertex
+- the weld's velocity-product (Jdot*qdot) term is dropped as higher order: the action changes qdot by zero at the start of the step, so its effect there is second order in dt
+- integrator RK4 applies joint damping explicitly, so A's M (with armature) is the mass matrix the integrator uses; no h*D term arises"
+Ant-v5,ctrl,-8,0,dynamics,closed form,8,closed form,1,0.1218934467,258.5974412,31.52133341,3.940166676,0.5,"One action can move from 0 to a box corner, so max|df| equals the span."
+Ant-v5,contact,-78,0,dynamics,closed form,24,assumption;grid max,0.3076923077,0.383659522,258.5974412,99.2133707,1.271966291,0.0005,"clip = 1 (contact_force_range -1..1).
 foot 4 (chain dofs [6, 7]): dF_max [torque; force] = [18.818599 18.818599 37.632428 36.952132 36.952132 62.314779]; sum_e clip_square_change = 6; grid 33 pts/joint, history (6.0, 6.0, 6.0)
 foot 7 (chain dofs [8, 9]): dF_max [torque; force] = [18.818599 18.818599 37.632428 36.952132 36.952132 62.314779]; sum_e clip_square_change = 6; grid 33 pts/joint, history (6.0, 6.0, 6.0)
 foot 10 (chain dofs [10, 11]): dF_max [torque; force] = [18.818599 18.818599 37.632428 36.952132 36.952132 62.314779]; sum_e clip_square_change = 6; grid 33 pts/joint, history (6.0, 6.0, 6.0)
@@ -52,6 +125,8 @@ foot 13 (chain dofs [12, 13]): dF_max [torque; force] = [18.818599 18.818599 37.
 Assumptions:
 - each foot is welded alone (no slip, no rotation); the four feet's bounds are summed, which covers multi-foot stances conservatively
 - contact on the torso or thighs is crash/fall contact and excluded (ADR-005)
-- non-chain joints sit at qpos0 during the grid
+- non-foot cfrc_ext entries (torso, leg and aux bodies) are treated as unchanged by the action
+- the rigid weld ignores contact softness (solref/solimp)
 - max|df| is the action-driven change in the weld force relative to zero action; impacts excluded
-- dF_max,e is the max over the final grid of each entry; convergence is checked on the per-foot sum sum_e clip_square_change(dF_e)"
+- dF_max,e is the max over the final grid of each entry; convergence is checked on the per-foot sum sum_e clip_square_change(dF_e)
+- every entry of every foot saturates (dF_max >= clip), so each foot's sum is at its ceiling 6*clip^2 and no configuration of the non-chain joints (held at qpos0 on the chain grid) can raise it"
