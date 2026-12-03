@@ -41,7 +41,9 @@ def task_section(task: str) -> str:
 
 def table_rows(text: str) -> list[list[str]]:
     return [
-        [c.strip() for c in line.strip().strip("|").split("|")] for line in text.splitlines() if line.startswith("|")
+        [c.strip() for c in line.strip().strip("|").split("|")]
+        for line in text.splitlines()
+        if line.lstrip().startswith("|")
     ]
 
 
@@ -92,10 +94,41 @@ def test_doc_values_match_results(row):
     ids=lambda r: f"{r['task']}-{r['component']}-{r['source']}",
 )
 def test_doc_tightness_matches_results(row):
-    cols = ("span", "max_abs_df", "w", "k_c", "K", "k", "raw_weight", "ratio_df_vs_bound", "ratio_span_vs_bound")
+    cols = ("span", "max_abs_df", "w", "k_c", "raw_weight", "ratio_df_vs_bound", "ratio_span_vs_bound")
     want = [row["component"], row["source"], *(fmt(row[c]) for c in cols)]
     rows = table_rows(task_section(row["task"]))
-    assert any(r[: len(want)] == want for r in rows), want
+    assert any(r == want for r in rows), want
+
+
+@pytest.mark.parametrize(
+    "row",
+    pd.read_csv(RESULTS / "dense_swing.csv").to_dict("records"),
+    ids=lambda r: f"{r['task']}-{r['source']}",
+)
+def test_doc_dense_swing_matches_results(row):
+    want = [row["task"], row["source"], *(fmt(row[c]) for c in ("default_swing", "analytic_swing", "ratio"))]
+    assert want in table_rows(DOC.read_text()), want
+
+
+CEILING = re.compile(
+    r"^dof (\d+): terminal (\S+), accel (\S+), travel (\S+), reach (\S+), ceiling (\S+) \((\w+)\)", re.MULTILINE
+)
+
+
+@pytest.mark.parametrize(
+    "row",
+    pd.read_csv(RESULTS / "analytic_bounds.csv").query("component == 'forward'").to_dict("records"),
+    ids=lambda r: r["task"],
+)
+def test_doc_ceiling_table_matches_notes(row):
+    # Ceiling rows are `| dof | joint | terminal | α | travel | reach | ceiling | binding |`; the joint name is
+    # not in the notes, so it is skipped.
+    found = CEILING.findall(row["notes"])
+    assert found
+    rows = table_rows(task_section(row["task"]))
+    for dof, *nums, binding in found:
+        want = [*(fmt(float(x)) for x in nums), binding]
+        assert any(len(r) == 8 and r[0] == dof and r[2:] == want for r in rows), (dof, want)
 
 
 @pytest.mark.parametrize(

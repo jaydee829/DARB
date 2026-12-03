@@ -131,6 +131,8 @@ This file documents key architectural decisions, their context, and trade-offs.
 - Including touchdown impacts -> rejected: not controllable by the action; would collapse k_c.
 
 ### ADR-014: Analytic-arm K matched to default scale (2026-12-02)
+**Status:** Under revisit (2026-12-03): k_gym-matched K inherits loose spans; to be redecided on ADR-016 numbers (`dense_swing.csv`). Stays in force until then.
+
 **Decision:**
 - K = Σ k_gym·range(f) over dense terms (stage-1 formula, analytic ranges). k_gym sets only the dense group's total scale vs the sparse term; within-dense ratios come from k_c alone. Held at default as a control so the analytic arm differs from the default arm only in within-dense balance (author ruling).
 
@@ -151,6 +153,22 @@ This file documents key architectural decisions, their context, and trade-offs.
 
 **Consequences:**
 - All are bounds over finite domains under stated assumptions, not proofs; tightness.csv reports looseness per source.
+
+### ADR-016: Travel-limited joint speed ceilings (2026-12-03)
+**Context:**
+- ADR-013's ceiling gear·ctrl_max/damping ignored joint limits, so forward spans were 15×–870× the numerical spans (Ant joints at 150 rad/s across a 0.7–1.05 rad travel). That looseness skews the realized balance and made every K rule tried unworkable.
+
+**Decision (revises ADR-013's declared-limit extremes):**
+- Ceiling per actuated joint is min(gear·ctrl_max/damping, √(2·α·θ)), θ the XML range width. α is the largest joint acceleration at zero velocity over the forward-rate modes, configurations and ctrl vertices, with gravity and springs included; Coriolis/centrifugal terms out. Root orientation held at qpos0. Max|Δf| (action-driven), ctrl and contact unchanged.
+- α grid deviation: an unconverged mode is accepted as "not converged, not binding" if its last value is below half the converged max (Walker2d ankles).
+- Tightness tables drop K and k; a diagnostic per-step dense swing (default vs analytic weights) is reported.
+
+**Alternatives Considered:**
+- Exact damped stroke -> rejected for now: needs an effective per-joint inertia the coupled model does not give cleanly.
+- Episode-time reachability (α·T) -> rejected: never binds.
+
+**Consequences:**
+- Forward spans now 3.9× (Ant) to 101× (Walker2d) the numerical spans; HalfCheetah unchanged (damping binds). See `docs/analytic_gradients.md`, `docs/superpowers/specs/2026-12-03-joint-travel-ceiling-design.md`.
 
 ## Usage Tips
 

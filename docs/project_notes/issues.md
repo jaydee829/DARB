@@ -36,6 +36,7 @@ This file tracks work history and ticket references.
 - **URL**: `docs/analytic_gradients.md` (citations checked against `docs/analytic_gradients_sources.yaml`), `studies/analytic_gradients/results/analytic_bounds.csv`, `studies/analytic_gradients/results/tightness.csv`, `docs/superpowers/specs/2026-12-02-analytic-gradients-design.md`
 - **Notes**: Stage-2 spec 1 (ADR-008); analytic bounds from dynamics, not probes (ADR-010). Code in `src/darb/analytic/`. k_c ordering of the bound matches numerical in all tasks; Ant probe swaps ctrl and contact.
 - **Final-review fix (2026-12-02)**: forward max|Δf| now covers the other legs' joints (3-point grid, top-3 refinement) and flight (A = M⁻¹); tightness.csv carries per-source K, k, raw weight. Walker2d forward max|Δf| 1.534 → 1.82, HalfCheetah 4.952 → 5.169, Ant 3.657 → 3.739. Still a finite-domain max: a 9000-point sample exceeds it by ≤0.17%.
+- **Follow-on (2026-12-03): travel-limited joint ceilings (ADR-016)**: ceiling min(terminal, √(2αθ)); forward ranges Hopper ±400 → ±58.03, Walker2d ±2000 → ±232, Ant ±127.3 → ±13.31, HalfCheetah unchanged. Tightness drops K, k; new `dense_swing.csv` (diagnostic). ADR-014 K rule under revisit. Design `docs/superpowers/specs/2026-12-03-joint-travel-ceiling-design.md`, plan `docs/superpowers/plans/2026-12-03-joint-travel-ceiling.md`.
 
 ### 2026-12-02 - OPEN: Theory items for the author
 - **Status**: Open
