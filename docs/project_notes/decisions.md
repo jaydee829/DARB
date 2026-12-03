@@ -159,7 +159,7 @@ This file documents key architectural decisions, their context, and trade-offs.
 - ADR-013's ceiling gear·ctrl_max/damping ignored joint limits, so forward spans were 15×–870× the numerical spans (Ant joints at 150 rad/s across a 0.7–1.05 rad travel). That looseness skews the realized balance and made every K rule tried unworkable.
 
 **Decision (revises ADR-013's declared-limit extremes):**
-- Ceiling per actuated joint is min(gear·ctrl_max/damping, √(2·α·θ)), θ the XML range width. α is the largest joint acceleration at zero velocity over the forward-rate modes, configurations and ctrl vertices, with gravity and springs included; Coriolis/centrifugal terms out. Root orientation held at qpos0. Max|Δf| (action-driven), ctrl and contact unchanged.
+- Ceiling per actuated joint is min(gear·ctrl_max/damping, √(2·α·θ)), θ the XML range width. α is the largest joint acceleration at zero velocity over the forward-rate modes, configurations and ctrl vertices, with gravity and springs included; Coriolis/centrifugal terms out. Root orientation held at qpos0 (sampled checks 2026-12-03, 300 leg configurations × all modes, not committed: α ratio ≤ 1.003 Hopper, ≤ 1.000 Walker2d, ≤ 1.03 HalfCheetah with root pitch in [−π, π]; ≤ 1.0017 Ant with a random root quaternion). Max|Δf| (action-driven), ctrl and contact unchanged.
 - α grid deviation: an unconverged mode is accepted as "not converged, not binding" if its last value is below half the converged max (Walker2d ankles).
 - Tightness tables drop K and k; a diagnostic per-step dense swing (default vs analytic weights) is reported.
 

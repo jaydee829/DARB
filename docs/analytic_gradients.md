@@ -103,8 +103,10 @@ model's integrator, and they are repeated in `analytic_bounds.csv`.
    - α is taken at zero joint velocity. Coriolis and centrifugal terms are left out, and so is the damping of
      other moving dofs, which would couple in through A's off-diagonal terms.
    - α holds the root orientation at `qpos0`; only the leg joints are gridded. Gravity's generalized force
-     depends on that orientation. A check with the root pitch free (2026-12-03) gave α at most 3% higher and the
-     reach at most 1.5% higher.
+     depends on that orientation. Sampled checks (2026-12-03; 300 uniform leg configurations × all modes; not
+     committed artifacts) put the ratio of α with a free root orientation to α at `qpos0` at ≤ 1.003 (Hopper),
+     ≤ 1.000 (Walker2d) and ≤ 1.03 (HalfCheetah, one dof), with the root pitch drawn from [−π, π], and ≤ 1.0017
+     (Ant, reach ≤ 0.08%), with a uniformly random root quaternion.
    - An unlimited joint has unbounded travel, and the terminal term applies alone. No actuated joint here is
      unlimited.
    - The terminal term still ignores springs (HalfCheetah stiffness 60–240) and gravity, as in ADR-013. It binds
