@@ -43,15 +43,13 @@ both".
    √-scaling test, labelling Ant's `α ≈ τ/armature` as an observation, and the `cmd_tightness` docstring length.
    The doc must also drop the "conservative" claim that the review refuted.
 
-## Fallback (author ruling)
+## Fallback (author ruling, 2026-12-03)
 
-Use the fallback if the soft-stop derivation needs a fitted constant, relies on unsupported guesses, has no fixed
-point, or fails validation. The author: "our fallback can be the 17 m/s ... a generous range anyway". That figure
-uses the measured ankle peak (21.07 rad/s) in Ant's column sum; the hard-stop ceiling itself gives 13.3 m/s.
-
-Pending the author's confirmation, I read the fallback as: Ant's forward range 17 m/s, labelled `assumption` and
-sourced to the measured peak, with the departure from dynamics-only derivation stated. The pitch window has its
-own fallback: if its validation fails, drop it and keep the travel-limited v_max.
+If the soft-stop derivation needs a fitted constant, relies on unsupported guesses, has no fixed point, or fails
+validation: keep the rigid-stop ceiling (Ant forward range 13.3 m/s), labelled `assumption`, and state plainly that
+MuJoCo's soft stops violate it (measured ankle peak 21.07 rad/s against 14.58). Author: "We don't want to use
+empirical limits where it's possible to use analytic." The pitch window's fallback is to drop it and keep the
+travel-limited v_max.
 
 ## Non-goals
 
