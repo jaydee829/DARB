@@ -8,9 +8,9 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 import numpy as np
-from mujoco import MjData, MjModel, mj_fullM, mjtDisableBit, mjtIntegrator  # ty: ignore[missing-module-member]
+from mujoco import MjData, MjModel, mj_forward, mj_fullM, mjtDisableBit, mjtIntegrator  # ty: ignore[missing-module-member]
 
-from darb.analytic.model import joint_speed_ceilings, torque_limits
+from darb.analytic.model import actuated_dofs, joint_speed_ceilings, torque_limits
 from darb.analytic.stance import (
     WeldedStance,
     actuation_matrix,
@@ -259,6 +259,141 @@ class _StancePoint:
         m_inv = inverse_mass(self._model, self._data)
         a = m_inv if self._stance is None else self._stance.projected_inverse_mass(self._data, m_inv)
         return _vertex_rate(a, self._b_tau, self._lin, self._vertices, self._dt)
+
+
+def _accel_at(
+    model: MjModel, data: MjData, stance: WeldedStance | None, b_tau: np.ndarray, vertices: np.ndarray
+) -> np.ndarray:
+    if data.qvel.any():
+        data.qvel[:] = 0.0
+        mj_forward(model, data)
+    m_inv = inverse_mass(model, data)
+    a = m_inv if stance is None else stance.projected_inverse_mass(data, m_inv)
+    # Gravity and springs enter because the ceiling is about which speeds are reachable, not about what the action
+    # alone changes; the expression is affine in the action, so |.| is convex and its box max is at a vertex.
+    drift = data.qfrc_passive - data.qfrc_bias
+    acc = a[actuated_dofs(model)] @ (b_tau @ vertices + drift[:, None])
+    return np.abs(acc).max(axis=1)
+
+
+def joint_accel(model: MjModel, data: MjData, body: int | None) -> np.ndarray:
+    """Largest acceleration of each actuated joint over the ctrl box, at the current configuration and rest.
+
+    ``max over a ∈ {±1}^nu of |(A · (B · diag(τmax) · a + qfrc_passive − qfrc_bias))_j|`` at ``qvel = 0``, so the
+    passive and bias forces are gravity and springs only (no damping, Coriolis or centrifugal terms). ``A`` is the
+    projected inverse mass of ``body`` welded, or ``M⁻¹`` in flight (``body`` None).
+
+    Args:
+        model: Compiled MuJoCo model.
+        data: Data at the configuration (``mj_forward`` run); a nonzero ``qvel`` is zeroed and the model
+            re-run.
+        body: Welded stance body id, or None for flight.
+
+    Returns:
+        Non-negative array of length ``nu``, in ``actuated_dofs`` order.
+    """
+    stance = None if body is None else WeldedStance(model, body)
+    b_tau = actuation_matrix(model) * torque_limits(model)
+    return _accel_at(model, data, stance, b_tau, _ctrl_vertices(model))
+
+
+class _AccelPoint:
+    """``joint_accel`` of one mode, memoized per configuration so the per-dof searches share evaluations."""
+
+    def __init__(self, model: MjModel, body: int | None) -> None:
+        self._model = model
+        self._data = MjData(model)
+        self._stance = None if body is None else WeldedStance(model, body)
+        self._b_tau = actuation_matrix(model) * torque_limits(model)
+        self._vertices = _ctrl_vertices(model)
+        self._cache: dict[tuple[tuple[int, float], ...], np.ndarray] = {}
+
+    def accel(self, q: dict[int, float]) -> np.ndarray:
+        key = tuple(sorted(q.items()))
+        hit = self._cache.get(key)
+        if hit is None:
+            set_configuration(self._model, self._data, q)
+            hit = self._cache[key] = _accel_at(self._model, self._data, self._stance, self._b_tau, self._vertices)
+        return hit
+
+
+@dataclass(frozen=True)
+class JointSpeedLimit:
+    """Speed ceiling of one actuated joint: the lower of its damping terminal speed and its travel reach.
+
+    Attributes:
+        dof: Dof index.
+        terminal: ``gear·|ctrl|max / damping``, the speed at which damping balances full actuation.
+        accel: ``α``, the joint's largest acceleration over modes, configurations and ctrl vertices (rad/s²).
+        travel: ``θ``, the joint's range width (rad); ``inf`` if the joint is unlimited.
+        reach: ``√(2·α·θ)``, the speed a stroke from rest reaches across the travel; ``inf`` if unlimited.
+        ceiling: ``min(terminal, reach)``.
+        binding: ``travel`` if the reach is below the terminal speed, else ``damping``.
+    """
+
+    dof: int
+    terminal: float
+    accel: float
+    travel: float
+    reach: float
+    ceiling: float
+    binding: Literal["damping", "travel"]
+
+
+def joint_speed_limits(u: Any, spec: GridSpec = GridSpec()) -> dict[int, JointSpeedLimit]:
+    """Travel-limited speed ceiling of each actuated joint, ``min(terminal, √(2·α·θ))``.
+
+    ``α`` is the max of ``joint_accel`` over the same modes and configurations as ``forward_bound``'s max|df|:
+    per welded foot, the chain joints on a converged grid and the other legs' joints on a 3-point grid with top-3
+    refinement; in flight (``A = M⁻¹``), every leg joint on a 3-point grid, the top 3 combinations refined over
+    each leg's chain (``_mode_search``). Ignoring damping during the stroke only raises the reach, so the ceiling
+    stays conservative given ``α``.
+
+    Args:
+        u: Unwrapped MuJoCo env.
+        spec: Grid refinement schedule, applied to each grid separately.
+
+    Returns:
+        Map from actuated dof to its ``JointSpeedLimit``, in ``actuated_dofs`` order.
+
+    Raises:
+        GridNotConvergedError: If any grid reaches its cap without converging.
+        UnboundedBoundError: If an actuated dof has zero damping.
+    """
+    model = u.model
+    terminal = joint_speed_ceilings(model)
+    legs = {int(d): _joint_range(model, int(d)) for d in leg_dofs(model)}
+    chains: dict[int, dict[int, tuple[float, float]]] = {
+        body: {int(d): legs[int(d)] for d in chain_dofs(model, body)} for body in stance_bodies(model)
+    }
+    points = {body: _AccelPoint(model, body) for body in chains}
+    flight = _AccelPoint(model, None)
+    limits: dict[int, JointSpeedLimit] = {}
+    for i, dof in enumerate(int(d) for d in actuated_dofs(model)):
+        alpha = 0.0
+        for body, chain in chains.items():
+            outer = {d: r for d, r in legs.items() if d not in chain}
+            mode = _mode_search(lambda q, p=points[body], i=i: float(p.accel(q)[i]), outer, chain, [chain], spec)
+            alpha = max(alpha, mode.value)
+        mode = _mode_search(lambda q, i=i: float(flight.accel(q)[i]), legs, {}, list(chains.values()), spec)
+        alpha = max(alpha, mode.value)
+        joint = int(model.dof_jntid[dof])
+        if model.jnt_limited[joint]:
+            lo, hi = model.jnt_range[joint]
+            travel = float(hi - lo)
+            reach = float(np.sqrt(2.0 * alpha * travel))
+        else:
+            travel = reach = float("inf")
+        limits[dof] = JointSpeedLimit(
+            dof=dof,
+            terminal=terminal[dof],
+            accel=alpha,
+            travel=travel,
+            reach=reach,
+            ceiling=min(terminal[dof], reach),
+            binding="travel" if reach < terminal[dof] else "damping",
+        )
+    return limits
 
 
 _TOP_COMBOS = 3

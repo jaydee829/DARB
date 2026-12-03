@@ -1,3 +1,5 @@
+import math
+
 import numpy as np
 import pytest
 from mujoco import MjData, mj_contactForce, mj_fullM, mj_jacBody, mj_rnePostConstraint, mj_step  # ty: ignore[missing-module-member]
@@ -15,8 +17,10 @@ from darb.analytic.bounds import (
     forward_rate,
     grid_max,
     integrator_assumption,
+    joint_accel,
+    joint_speed_limits,
 )
-from darb.analytic.model import unwrapped
+from darb.analytic.model import UnboundedBoundError, joint_speed_ceilings, unwrapped
 from darb.analytic.stance import leg_dofs, set_configuration, stance_bodies
 
 COARSE = GridSpec(start=3, cap=9, rel_tol=1.0)
@@ -231,3 +235,91 @@ def test_contact_notes_state_saturation_and_assumptions(ant_contact):
 def test_contact_bound_reads_model():
     coarse = GridSpec(start=3, cap=65, rel_tol=0.5)
     assert contact_bound(unwrapped("Ant-v5", contact_force_range=(-2.0, 2.0)), coarse).range_min == -312.0
+
+
+def test_halfcheetah_ceilings_unchanged():
+    lim = joint_speed_limits(unwrapped("HalfCheetah-v5"), COARSE)
+    term = joint_speed_ceilings(unwrapped("HalfCheetah-v5").model)
+    assert {d: l.ceiling for d, l in lim.items()} == pytest.approx(term)
+    assert all(l.binding == "damping" for l in lim.values())
+
+
+def test_ant_ceilings_travel_bound():
+    lim = joint_speed_limits(unwrapped("Ant-v5"), COARSE)
+    assert all(l.binding == "travel" for l in lim.values())
+    assert all(10.0 < l.ceiling < 25.0 for l in lim.values())
+    for l in lim.values():
+        assert l.ceiling == pytest.approx(math.sqrt(2 * l.accel * l.travel))
+
+
+def test_ceiling_scales_with_sqrt_travel():
+    u = unwrapped("Ant-v5")
+    base = joint_speed_limits(u, COARSE)
+    j = u.model.dof_jntid[6]
+    lo, hi = u.model.jnt_range[j]
+    mid = 0.5 * (lo + hi)
+    u.model.jnt_range[j] = (mid - (hi - lo) / 8, mid + (hi - lo) / 8)  # quarter travel
+    new = joint_speed_limits(u, COARSE)
+    assert new[6].travel == pytest.approx(base[6].travel / 4)
+    assert new[6].reach == pytest.approx(math.sqrt(2 * new[6].accel * new[6].travel))
+
+
+def test_unlimited_joint_uses_terminal():
+    u = unwrapped("Hopper-v5")
+    u.model.jnt_limited[u.model.dof_jntid[3]] = 0
+    lim = joint_speed_limits(u, COARSE)[3]
+    assert math.isinf(lim.travel) and lim.ceiling == pytest.approx(lim.terminal) and lim.binding == "damping"
+
+
+def test_zero_damping_raises():
+    u = unwrapped("Hopper-v5")
+    u.model.dof_damping[3] = 0.0
+    with pytest.raises(UnboundedBoundError):
+        joint_speed_limits(u, COARSE)
+
+
+def test_accel_includes_gravity():
+    # Hopper bent at the thigh with the foot welded: alpha with gravity differs from the actuator-only value (at
+    # qpos0 the leg is a vertical column and gravity loads it axially). In flight a uniform field accelerates every
+    # body alike and leaves the joints alone, so flight is checked for that.
+    u = unwrapped("Hopper-v5")
+    m, d = u.model, MjData(u.model)
+    foot, bent = stance_bodies(m)[0], {3: -0.6, 5: 0.3}
+    set_configuration(m, d, bent)
+    with_g, flight_g = joint_accel(m, d, foot), joint_accel(m, d, None)
+    m.opt.gravity[:] = 0
+    set_configuration(m, d, bent)
+    assert not np.allclose(with_g, joint_accel(m, d, foot))
+    np.testing.assert_allclose(flight_g, joint_accel(m, d, None), rtol=1e-9)
+
+
+def test_accel_ignores_velocity():
+    # alpha is defined at zero joint velocity, so a stale qvel in the data must not leak into it.
+    u = unwrapped("Hopper-v5")
+    m, d = u.model, MjData(u.model)
+    set_configuration(m, d, {})
+    rest = joint_accel(m, d, stance_bodies(m)[0])
+    d.qvel[:] = 5.0
+    np.testing.assert_allclose(joint_accel(m, d, stance_bodies(m)[0]), rest)
+
+
+def _sampled_accel_max(env_id: str, n: int, seed: int) -> np.ndarray:
+    # Every leg joint drawn uniformly over its range; the max covers each welded foot and flight.
+    u = unwrapped(env_id)
+    m, d = u.model, MjData(u.model)
+    rng = np.random.default_rng(seed)
+    modes = [*stance_bodies(m), None]
+    best = np.zeros(m.nu)
+    for _ in range(n):
+        q = {int(dof): float(rng.uniform(*m.jnt_range[m.dof_jntid[dof]])) for dof in leg_dofs(m)}
+        set_configuration(m, d, q)
+        for body in modes:
+            best = np.maximum(best, joint_accel(m, d, body))
+    return best
+
+
+def test_accel_covers_sampled_configurations_fast():
+    # 60 uniform leg configurations x every mode never exceed the gridded alpha by more than 1%.
+    lim = joint_speed_limits(unwrapped("Walker2d-v5"), COARSE)
+    accel = np.array([l.accel for l in lim.values()])
+    assert (_sampled_accel_max("Walker2d-v5", 60, 0) <= 1.01 * accel).all()
