@@ -73,16 +73,24 @@ def hopper_forward():
 
 def test_forward_bound_hopper_labels_and_sign(hopper_forward):
     b = hopper_forward
-    assert b.range_min == -b.range_max and b.range_max == pytest.approx(400) and b.max_abs_df > 0
+    assert b.range_min == -b.range_max and 20 < b.range_max < 100 and b.max_abs_df > 0
     assert b.range_labels == ("assumption", "grid max") and b.range_kind == "dynamics"
     assert b.df_labels == ("assumption", "grid max")
 
 
 def test_forward_range_reads_model():
+    # Travel binds on Hopper and alpha is taken at zero joint velocity, so damping does not enter the range; gear
+    # raises both the terminal speed and alpha.
     u = unwrapped("Hopper-v5")
     base = forward_bound(u, COARSE).range_max
     u.model.dof_damping[3:6] *= 2
-    assert forward_bound(u, COARSE).range_max == pytest.approx(base / 2, rel=1e-6)  # v_max is linear in 1/damping
+    assert forward_bound(u, COARSE).range_max == pytest.approx(base, rel=1e-6)
+    u.model.actuator_gear[:, 0] *= 2
+    assert forward_bound(u, COARSE).range_max > base
+
+
+def test_forward_range_ant():
+    assert 8 < forward_bound(unwrapped("Ant-v5"), COARSE).range_max < 20
 
 
 def test_forward_df_scales_with_dt():
@@ -96,7 +104,17 @@ def test_forward_notes_state_domain_modes_and_assumptions(hopper_forward):
     notes = hopper_forward.notes
     assert "sit at qpos0 during the grid" not in notes
     assert "flight (no foot welded" in notes and "not a proof" in notes
-    for phrase in ("step-average", "2x loose", "symmetric", "vertex", "solref/solimp", "integrator RK4"):
+    for phrase in (
+        "travel",
+        "Coriolis",
+        "critically damped",
+        "step-average",
+        "2x loose",
+        "symmetric",
+        "vertex",
+        "solref/solimp",
+        "integrator RK4",
+    ):
         assert phrase in notes, phrase
 
 
@@ -292,6 +310,18 @@ def test_accel_includes_gravity():
     set_configuration(m, d, bent)
     assert not np.allclose(with_g, joint_accel(m, d, foot))
     np.testing.assert_allclose(flight_g, joint_accel(m, d, None), rtol=1e-9)
+
+
+def test_accel_includes_springs():
+    # HalfCheetah joints have springs; away from springref the spring force enters qfrc_passive, so alpha must move.
+    u = unwrapped("HalfCheetah-v5")
+    m, d = u.model, MjData(u.model)
+    q = {int(dof): 0.5 * float(m.jnt_range[m.dof_jntid[dof]][1]) for dof in leg_dofs(m)}
+    set_configuration(m, d, q)
+    base = joint_accel(m, d, None)
+    m.jnt_stiffness[m.dof_jntid[leg_dofs(m)[0]]] += 500.0
+    set_configuration(m, d, q)
+    assert not np.allclose(base, joint_accel(m, d, None))
 
 
 def test_accel_ignores_velocity():

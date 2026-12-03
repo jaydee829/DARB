@@ -245,7 +245,7 @@ class _StancePoint:
     The configuration maps dof to position; dofs it leaves out sit at ``qpos0``. ``speed`` needs a welded foot.
     """
 
-    def __init__(self, model: MjModel, body: int | None, dt: float) -> None:
+    def __init__(self, model: MjModel, body: int | None, dt: float, ceilings: Mapping[int, float]) -> None:
         self._model = model
         self._data = MjData(model)
         self._dt = dt
@@ -254,7 +254,6 @@ class _StancePoint:
         self._b_tau = actuation_matrix(model) * torque_limits(model)
         self._vertices = _ctrl_vertices(model)
         if self._stance is not None:
-            ceilings = joint_speed_ceilings(model)
             self._qdot_max = np.array([ceilings[int(d)] for d in self._stance.chain])
 
     def speed(self, q: dict[int, float]) -> float:
@@ -574,8 +573,10 @@ _FORWARD_ASSUMPTIONS = (
     ),
     "the rigid weld ignores contact softness (solref/solimp)",
     (
-        "joint-speed ceiling gear*max|ctrlrange|/damping; springs, gravity, coupling torques and joint-limit "
-        "impulses ignored"
+        "joint-speed ceiling is min(gear*max|ctrlrange|/damping, sqrt(2*alpha*travel)); a stroke starts from rest "
+        "(joint stops use MuJoCo's default solref damping ratio 1, critically damped, no bounce) and covers at most "
+        "the travel; alpha includes gravity and springs at zero joint velocity, Coriolis and centrifugal terms left "
+        "out; alpha is a grid max over the forward-rate domain"
     ),
     "the forward point's speed norm (x-z planar, 3-D on Ant) bounds |v_x|",
     (
@@ -635,10 +636,16 @@ def forward_bound(u: Any, spec: GridSpec = GridSpec()) -> TermBound:
     chains: dict[int, dict[int, tuple[float, float]]] = {
         body: {int(d): legs[int(d)] for d in chain_dofs(model, body)} for body in stance_bodies(model)
     }
+    limits = joint_speed_limits(u, spec)
+    ceilings = {d: lim.ceiling for d, lim in limits.items()}
     v_max = df_max = 0.0
-    lines: list[str] = []
+    lines: list[str] = [
+        f"dof {d}: terminal {lim.terminal:.6g}, accel {lim.accel:.6g}, travel {lim.travel:.6g}, reach {lim.reach:.6g}, "
+        f"ceiling {lim.ceiling:.6g} ({lim.binding})" + (f"; {lim.notes}" if lim.notes else "")
+        for d, lim in limits.items()
+    ]
     for body, chain in chains.items():
-        point = _StancePoint(model, body, dt)
+        point = _StancePoint(model, body, dt, ceilings)
         speed = grid_max(point.speed, chain, spec)
         outer = {d: r for d, r in legs.items() if d not in chain}
         rate = _mode_search(point.rate, outer, chain, [chain], spec)
@@ -653,7 +660,7 @@ def forward_bound(u: Any, spec: GridSpec = GridSpec()) -> TermBound:
             ),
             *_refinement_lines(rate),
         ]
-    flight = _mode_search(_StancePoint(model, None, dt).rate, legs, {}, list(chains.values()), spec)
+    flight = _mode_search(_StancePoint(model, None, dt, ceilings).rate, legs, {}, list(chains.values()), spec)
     df_max = max(df_max, flight.value)
     lines += [
         (
