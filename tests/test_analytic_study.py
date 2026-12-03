@@ -107,25 +107,34 @@ def test_tightness_rows_recompute_k_c_per_source_and_flag_reorder(capsys):
     assert "REORDER" in run.reorder_warning("T", df)
 
 
-def test_tightness_rows_report_K_k_and_raw_weight_per_source():
+def test_tightness_rows_report_raw_weight_per_source():
     num = {"forward": {"max_abs_df": 1.0, "range_min": -5.0, "range_max": 5.0},
            "ctrl": {"max_abs_df": 0.3, "range_min": -3.0, "range_max": 0.0}}  # fmt: skip
     probe = {("T", "forward"): (9.0, 4.0), ("T", "ctrl"): (0.3, 2.5)}
     df = run.tightness_rows("T", BOUNDS, K_GYM, num, probe)
+    assert "K" not in df
+    assert "k" not in df
     for source, g in df.groupby("source"):
         g = g.set_index("component")
         big_k = sum(K_GYM[c] * g.loc[c, "span"] for c in K_GYM)
-        assert list(g["K"]) == pytest.approx([big_k] * len(g)), source
-        assert g["k"].sum() == pytest.approx(big_k), source
-        assert list(g["k"]) == pytest.approx(list(big_k * g["k_c"])), source
-        assert list(g["raw_weight"]) == pytest.approx(list(g["k"] / g["span"])), source
+        assert list(g["raw_weight"]) == pytest.approx(list(big_k * g["k_c"] / g["span"])), source
     # The bound rows reproduce the analytic arm exactly, so the two tables cannot drift apart.
     arm = {r["component"]: r for r in run.analytic_arm("T", BOUNDS, K_GYM)}
     b = df[df.source == "bound"].set_index("component")
     for c, r in arm.items():
-        assert (b.loc[c, "K"], b.loc[c, "k"], b.loc[c, "raw_weight"]) == pytest.approx(
-            (r["K"], r["k"], r["raw_weight"])
-        )
+        assert b.loc[c, "raw_weight"] == pytest.approx(r["raw_weight"])
+
+
+def test_dense_swing_rows():
+    raw = {"forward": 0.9993, "ctrl": 0.1917}
+    spans = {"bound": {"forward": 5.0, "ctrl": 3.0}, "numerical": {"forward": 2.0, "ctrl": 1.0}}
+    df = run.dense_swing_rows("T", raw, K_GYM, spans)
+    assert list(df.columns) == ["task", "source", "default_swing", "analytic_swing", "ratio"]
+    b = df.set_index("source").loc["bound"]
+    assert b.default_swing == pytest.approx(5.003)
+    assert b.analytic_swing == pytest.approx(0.9993 * 5 + 0.1917 * 3)
+    assert b.ratio == pytest.approx(b.default_swing / b.analytic_swing)
+    assert list(df.source) == ["bound", "numerical"]
 
 
 def test_no_reorder_when_orders_agree():

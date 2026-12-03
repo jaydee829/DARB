@@ -107,14 +107,13 @@ def _source_rows(
 ) -> list[dict]:
     """Rows for one source; ``terms`` maps component -> (range_min, range_max, span, max_abs_df).
 
-    ``K``, ``k`` and ``raw_weight`` use the analytic arm's helpers on this source's spans, so the bound rows match
-    ``analytic_bounds.csv`` and the other rows show the gains each set of values would give.
+    ``raw_weight`` uses the analytic arm's helpers on this source's spans, so the bound rows match
+    ``analytic_bounds.csv`` and the other rows show the weights each set of values would give. ``K`` and ``k`` are
+    left out: the gym-default K is a sum of weighted spans and says little about tightness (see ``dense_swing_rows``).
     """
     w = calculate_weights({c: (0.0, t[2]) for c, t in terms.items()}, {c: t[3] for c, t in terms.items()}, del_t=1.0)
     k_c = calculate_c_gain(w)
     spans = {c: t[2] for c, t in terms.items()}
-    big_k = sum(k_gym[c] * spans[c] for c in terms)
-    k = calculate_gain(big_k, k_c)
     raw = darb_arm_weights(k_gym, k_c, spans, label=f"{task} {source}")
     return [
         {
@@ -127,8 +126,6 @@ def _source_rows(
             "max_abs_df": t[3],
             "w": w[c],
             "k_c": k_c[c],
-            "K": big_k,
-            "k": k[c],
             "raw_weight": raw[c],
         }
         for c, t in terms.items()
@@ -142,7 +139,7 @@ def tightness_rows(
     numerical: Mapping[str, Mapping[str, float]],
     probe: Mapping[tuple[str, str], tuple[float, float]],
 ) -> pd.DataFrame:
-    """Compares bound, numerical and probe values per component, recomputing w, k_c, K, k and raw weight per source.
+    """Compares bound, numerical and probe values per component, recomputing w, k_c and raw weight per source.
 
     The probe reports a span but no range ends, so its ``range_min`` and ``range_max`` are NaN.
     """
@@ -167,6 +164,44 @@ def tightness_rows(
     df["ratio_df_vs_bound"] = df.apply(lambda r: r.max_abs_df / bound.loc[r.component, "max_abs_df"], axis=1)
     df["ratio_span_vs_bound"] = df.apply(lambda r: r.span / bound.loc[r.component, "span"], axis=1)
     return df
+
+
+def dense_swing_rows(
+    task: str,
+    analytic_raw: Mapping[str, float],
+    k_gym: Mapping[str, float],
+    spans_by_source: Mapping[str, Mapping[str, float]],
+) -> pd.DataFrame:
+    """Total dense reward swing under the env's default weights versus the analytic arm's weights.
+
+    The swing is ``sum_c weight_c * span_c``, with the spans taken from each source. The analytic raw weights are
+    the same for every source (they come from the bound), so a source's span only changes what they are applied to.
+    ``ratio = default_swing / analytic_swing`` is the factor by which the analytic weights would need scaling to
+    match the default swing.
+
+    Args:
+        task: Env id, copied into each row.
+        analytic_raw: Analytic arm raw weight per dense component.
+        k_gym: The env's default weight per dense component.
+        spans_by_source: Span per component, keyed by source.
+
+    Returns:
+        One row per source with columns ``task, source, default_swing, analytic_swing, ratio``.
+    """
+    rows = []
+    for source, spans in spans_by_source.items():
+        default = sum(k_gym[c] * spans[c] for c in analytic_raw)
+        analytic = sum(analytic_raw[c] * spans[c] for c in analytic_raw)
+        rows.append(
+            {
+                "task": task,
+                "source": source,
+                "default_swing": default,
+                "analytic_swing": analytic,
+                "ratio": default / analytic,
+            }
+        )
+    return pd.DataFrame(rows)
 
 
 def reorder_warning(task: str, df: pd.DataFrame) -> str | None:
@@ -207,10 +242,11 @@ def cmd_bounds(study: Study) -> dict[str, tuple[dict[str, TermBound], dict[str, 
 
 
 def cmd_tightness(study: Study, per_task: Mapping[str, tuple[dict[str, TermBound], dict[str, float]]]) -> None:
-    """Writes ``tightness.csv`` and prints a ``REORDER`` warning to stderr where k_c ordering changes."""
+    """Writes ``tightness.csv`` and ``dense_swing.csv`` and prints a ``REORDER`` warning to stderr where k_c ordering changes."""
     probe = probe_values(study.probe_stats)
     t_cfg = study.cfg["tightness"]
     frames = []
+    swings = []
     for task, (bounds, k_gym) in per_task.items():
         num = numerical_estimates(task, t_cfg["n_states"], t_cfg["seed"])
         df = tightness_rows(task, bounds, k_gym, num, probe)
@@ -218,7 +254,11 @@ def cmd_tightness(study: Study, per_task: Mapping[str, tuple[dict[str, TermBound
         if warn:
             print(warn, file=sys.stderr)
         frames.append(df)
+        analytic_raw = df[df.source == "bound"].set_index("component")["raw_weight"].to_dict()
+        spans = {s: df[df.source == s].set_index("component")["span"].to_dict() for s in SOURCES}
+        swings.append(dense_swing_rows(task, analytic_raw, k_gym, spans))
     study.table(pd.concat(frames, ignore_index=True), "tightness")
+    study.table(pd.concat(swings, ignore_index=True), "dense_swing")
 
 
 def main(argv: Sequence[str] | None = None) -> None:
