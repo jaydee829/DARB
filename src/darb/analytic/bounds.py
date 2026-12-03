@@ -97,7 +97,15 @@ def contact_range(u: Any) -> tuple[float, float]:
 
 
 class GridNotConvergedError(ValueError):
-    """Raised when a grid max reaches its point cap before the refinements agree (stop and report)."""
+    """Raised when a grid max reaches its point cap before the refinements agree (stop and report).
+
+    Attributes:
+        history: Max at each refinement, coarsest first; empty if the raiser did not record one.
+    """
+
+    def __init__(self, message: str, history: Sequence[float] = ()) -> None:
+        super().__init__(message)
+        self.history = tuple(history)
 
 
 @dataclass(frozen=True)
@@ -186,7 +194,8 @@ def grid_max(
         n = 2 * n - 1
     raise GridNotConvergedError(
         f"grid max did not converge to rel_tol={spec.rel_tol} within cap={spec.cap} points per joint; "
-        f"history {history} (stop and report to the controller)"
+        f"history {history} (stop and report to the controller)",
+        history=history,
     )
 
 
@@ -329,6 +338,7 @@ class JointSpeedLimit:
         reach: ``√(2·α·θ)``, the speed a stroke from rest reaches across the travel; ``inf`` if unlimited.
         ceiling: ``min(terminal, reach)``.
         binding: ``travel`` if the reach is below the terminal speed, else ``damping``.
+        notes: Modes whose ``α`` grid hit its cap unconverged but were accepted as not binding (empty if none).
     """
 
     dof: int
@@ -338,6 +348,59 @@ class JointSpeedLimit:
     reach: float
     ceiling: float
     binding: Literal["damping", "travel"]
+    notes: str = ""
+
+
+_NON_BINDING_FRACTION = 0.5
+
+
+def combine_mode_maxima(modes: Mapping[str, float | GridNotConvergedError]) -> tuple[float, str]:
+    """Max of ``α`` over modes, tolerating unconverged modes that sit far below the converged max.
+
+    A grid max is a lower estimate, so an unconverged mode is only safe to drop when even a much larger true max
+    would not set ``α``: its last grid value must be below half the max over the converged modes. Used for ``α``
+    alone; every other grid max still raises at the cap.
+
+    Args:
+        modes: Mode name to its converged max, or the error its grid search raised.
+
+    Returns:
+        The max over converged modes, and one note line per accepted unconverged mode (empty if none).
+
+    Raises:
+        GridNotConvergedError: If no mode converged, or an unconverged mode's last value is at least half the
+            converged max (within 2x, or above it, so it may set ``α``).
+    """
+    converged = [v for v in modes.values() if not isinstance(v, GridNotConvergedError)]
+    if not converged:
+        raise GridNotConvergedError(f"no alpha mode converged: {list(modes)} (stop and report to the controller)")
+    best = max(converged)
+    lines: list[str] = []
+    for name, v in modes.items():
+        if not isinstance(v, GridNotConvergedError):
+            continue
+        last = v.history[-1] if v.history else float("inf")
+        if last >= _NON_BINDING_FRACTION * best:
+            raise GridNotConvergedError(
+                f"alpha mode {name} did not converge and its last value {last:.6g} is within 2x of the converged "
+                f"max {best:.6g}; history {v.history} (stop and report to the controller)",
+                history=v.history,
+            )
+        lines.append(f"{name}: not converged, not binding (last {last:.6g} < half of {best:.6g}); history {v.history}")
+    return best, "\n".join(lines)
+
+
+def _mode_value(
+    fn: Callable[[dict[int, float]], float],
+    outer: Mapping[int, tuple[float, float]],
+    coarse_inner: Mapping[int, tuple[float, float]],
+    refine_sets: Sequence[Mapping[int, tuple[float, float]]],
+    spec: GridSpec,
+) -> float | GridNotConvergedError:
+    try:
+        return _mode_search(fn, outer, coarse_inner, refine_sets, spec).value
+    except GridNotConvergedError as err:
+        return err
 
 
 def joint_speed_limits(u: Any, spec: GridSpec = GridSpec()) -> dict[int, JointSpeedLimit]:
@@ -357,7 +420,8 @@ def joint_speed_limits(u: Any, spec: GridSpec = GridSpec()) -> dict[int, JointSp
         Map from actuated dof to its ``JointSpeedLimit``, in ``actuated_dofs`` order.
 
     Raises:
-        GridNotConvergedError: If any grid reaches its cap without converging.
+        GridNotConvergedError: If a mode's grid reaches its cap without converging and ``combine_mode_maxima``
+            cannot rule it out as non-binding.
         UnboundedBoundError: If an actuated dof has zero damping.
     """
     model = u.model
@@ -370,13 +434,14 @@ def joint_speed_limits(u: Any, spec: GridSpec = GridSpec()) -> dict[int, JointSp
     flight = _AccelPoint(model, None)
     limits: dict[int, JointSpeedLimit] = {}
     for i, dof in enumerate(int(d) for d in actuated_dofs(model)):
-        alpha = 0.0
+        modes: dict[str, float | GridNotConvergedError] = {}
         for body, chain in chains.items():
             outer = {d: r for d, r in legs.items() if d not in chain}
-            mode = _mode_search(lambda q, p=points[body], i=i: float(p.accel(q)[i]), outer, chain, [chain], spec)
-            alpha = max(alpha, mode.value)
-        mode = _mode_search(lambda q, i=i: float(flight.accel(q)[i]), legs, {}, list(chains.values()), spec)
-        alpha = max(alpha, mode.value)
+            modes[f"foot {model.body(body).name or body}"] = _mode_value(
+                lambda q, p=points[body], i=i: float(p.accel(q)[i]), outer, chain, [chain], spec
+            )
+        modes["flight"] = _mode_value(lambda q, i=i: float(flight.accel(q)[i]), legs, {}, list(chains.values()), spec)
+        alpha, notes = combine_mode_maxima(modes)
         joint = int(model.dof_jntid[dof])
         if model.jnt_limited[joint]:
             lo, hi = model.jnt_range[joint]
@@ -392,6 +457,7 @@ def joint_speed_limits(u: Any, spec: GridSpec = GridSpec()) -> dict[int, JointSp
             reach=reach,
             ceiling=min(terminal[dof], reach),
             binding="travel" if reach < terminal[dof] else "damping",
+            notes=notes,
         )
     return limits
 

@@ -9,6 +9,7 @@ from darb.analytic.bounds import (
     GridSpec,
     clip_square_change,
     com_based_wrench,
+    combine_mode_maxima,
     contact_bound,
     contact_range,
     ctrl_bound,
@@ -323,3 +324,36 @@ def test_accel_covers_sampled_configurations_fast():
     lim = joint_speed_limits(unwrapped("Walker2d-v5"), COARSE)
     accel = np.array([l.accel for l in lim.values()])
     assert (_sampled_accel_max("Walker2d-v5", 60, 0) <= 1.01 * accel).all()
+
+
+def _unconverged(history):
+    return GridNotConvergedError("synthetic", history=history)
+
+
+def test_grid_not_converged_error_carries_history():
+    with pytest.raises(GridNotConvergedError) as info:
+        grid_max(spiky_fn, {0: (-1.0, 1.0)}, GridSpec(start=3, cap=33, rel_tol=0.01))
+    assert len(info.value.history) == 5 and info.value.history == tuple(sorted(info.value.history))
+
+
+def test_combine_mode_maxima_accepts_far_unconverged_mode():
+    value, notes = combine_mode_maxima({"foot a": _unconverged((40.0, 45.0)), "foot b": 100.0, "flight": 90.0})
+    assert value == 100.0
+    assert "foot a" in notes and "not converged, not binding" in notes and "(40.0, 45.0)" in notes
+
+
+@pytest.mark.parametrize(
+    "modes",
+    [
+        {"foot a": _unconverged((40.0, 50.0)), "foot b": 100.0},  # exactly half: within 2x of the max
+        {"foot a": _unconverged((40.0, 120.0)), "foot b": 100.0},  # the unconverged mode would set the max
+        {"foot a": _unconverged((40.0, 45.0))},  # no converged mode to compare against
+    ],
+)
+def test_combine_mode_maxima_raises_when_unconverged_mode_may_bind(modes):
+    with pytest.raises(GridNotConvergedError):
+        combine_mode_maxima(modes)
+
+
+def test_combine_mode_maxima_all_converged_has_no_notes():
+    assert combine_mode_maxima({"foot a": 3.0, "flight": 5.0}) == (5.0, "")
