@@ -144,9 +144,11 @@ Two per-step changes are tracked (author, 2026-12-04):
 
 ### MLflow tracking
 
-- Local backend: SQLite database plus a local artifact directory under the study's gitignored `data/` (one per
-  study). Viewed with `mlflow ui --backend-store-uri sqlite:///…`.
-- One experiment per study; one MLflow run per (task, arm, seed); run name `task/arm/seed`.
+- One local store for the whole repo: a single SQLite database `mlflow/mlflow.db` plus artifact directory
+  `mlflow/artifacts/` at the repo root (gitignored), so every study's runs show in one `mlflow ui
+  --backend-store-uri sqlite:///mlflow/mlflow.db`.
+- Inside it, one experiment per study (e.g. `stage2_smoke`, spec 3's baseline study); one MLflow run per
+  (task, arm, seed); run name `task/arm/seed`.
 - Params: env id, arm, seed, weights, PPO kwargs, n_envs, total steps, eval and tracker settings.
 - Tags: git sha and dirty flag, config sha256, package versions, Python version (same fields as `run.json`), and
   the paths of the run directory and raw tracker log.
