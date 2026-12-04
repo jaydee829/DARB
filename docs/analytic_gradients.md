@@ -34,9 +34,10 @@ way. The CSVs carry `.meta.json` provenance sidecars (git sha, config hash, pack
 
 Numbers outside the tables are either copies of a table value or carry one of these tags:
 
-- `closed form`: arithmetic on cited constants, shown in full.
+- `closed form`: arithmetic shown in full on cited constants, table values or compiled model values (MuJoCo's
+  compiled `body_mass`, `body_ipos`), each named where used.
 - `assumption`: a stated premise, not derived.
-- `grid max`: from the notes' grid histories.
+- `grid max`: as defined under Labels below; its histories are in the notes.
 - `prototype check`: a one-off script run on the stated date, not a committed artifact and not a result.
 - `observation`: measured in the slow rollout checks (`tests/test_analytic_validation.py`) or another sampled
   check on the stated date. Observations validate the derivation. They never set a value.
@@ -60,7 +61,7 @@ Numbers outside the tables are either copies of a table value or carry one of th
 
 - `closed form`: an exact expression in model constants.
 - `assumption`: closed form under a stated assumption below.
-- `grid max`: needs a max over configurations, taken on a fixed grid.
+- `grid max`: needs a max over configurations, taken on a fixed grid (the histories are in the CSV `notes`).
 - `numerical`: tightness check only. Never used by the analytic arm.
 
 A grid max or numerical value is never labelled `closed form`.
@@ -153,7 +154,8 @@ model's integrator, and they are repeated in `analytic_bounds.csv`.
        `k_c` measures how much the state changes due to control.
      - Steady state, after about 20 physics steps: ankles reach ≤ 15.18 rad/s against their 14.58 ceiling, and
        hips about 18.2 against 17.9. This is the soft-limit penetration the rigid-stop reach does not model. It
-       is a known violation, not excluded: Ant's ceilings are about 4% low (15.18 / 14.58 = 1.041).
+       is a known violation, not excluded: the ankle ceilings are about 4% low (15.18 / 14.58 = 1.041) and the hip
+       ceilings about 1.7% low (18.2 / 17.9 = 1.017).
      - Ant's joint-speed check is marked `xfail(strict=True)` with both violations in its reason, so a future fix
        shows up as an unexpected pass. Ant's forward-velocity check must still pass.
    - **Rollout validation** (`observation`, `tests/test_analytic_validation.py`, `uv run pytest -m slow`). Seeded
@@ -258,8 +260,8 @@ model's integrator, and they are repeated in `analytic_bounds.csv`.
      by up to `α_pitch·Δt²/8`. With `ω > 0` there, a healthy next check forces `ω < α_pitch·Δt/2`, so the cap
      still holds.
    - **Reset noise.** The reset adds uniform noise of at most 0.005 to each qvel [src:hopper.reset_qvel]
-     [src:hopper.reset_noise_scale] [src:walker2d.reset_qvel] [src:walker2d.reset_noise_scale]. A starting pitch rate `ω0` adds `ω0² ≤ 0.005²` to `w_max²`, which is
-     negligible and left out.
+     [src:hopper.reset_noise_scale] [src:walker2d.reset_qvel] [src:walker2d.reset_noise_scale]. A starting pitch
+     rate `ω0` adds `ω0² ≤ 0.005²` to `w_max²`, which is negligible and left out.
    - **α_pitch** (`assumption; grid max`) is the largest |torso pitch acceleration|, the pitch row of the same
      `A · (B · diag(τ_max) · a + qfrc_passive − qfrc_bias)` as the joint α, over the ctrl vertices, each welded
      foot and flight, on the forward-rate domain (assumption 6). Gravity and springs are in. It is taken at zero
@@ -271,9 +273,11 @@ model's integrator, and they are repeated in `analytic_bounds.csv`.
      box `|q̇_j| ≤ q̇_max,j` cut by the slab `|c · q̇| ≤ w_max` (`slab_box_max_norm`). The norm is convex, so the
      max is at a vertex: a box corner inside the slab, or a point where a box edge crosses a slab plane.
    - This is the exact box max, not the column-norm sum of assumption 7, so two things changed at once. A review
-     check (`prototype check`, 2026-12-03, coarse grid) separated them: without the slab, the exact box max is
-     58.018 (Hopper) and 231.67 (Walker2d), the same as the column-norm sums; with the slab it is 39.84 and
-     171.54. The slab accounts for the whole drop.
+     check (`prototype check`, 2026-12-03) separated them. It ran on the test COARSE grid (`GridSpec(3, 9, 1.0)`),
+     with α and the ceilings taken on that grid and before the `α_pitch·Δt²/8` term, so its numbers do not
+     compare with this document's tables. Without the slab, the exact box max was 58.018 (Hopper) and 231.67
+     (Walker2d), the same as the column-norm sums on that grid; with the slab it was 39.84 and 171.54. The slab
+     accounts for the whole drop.
    - **The terminating step** (`assumption`). The step that leaves the window still pays forward reward, so the
      range is `±(v_max + max|Δf|)`. The `max|Δf|` term covers only the action-driven change in that step.
      Gravity adds about `|g| · Δt = 9.81 × 0.008 = 0.078` m/s (`closed form`), and contacts can add more. Neither
@@ -575,9 +579,9 @@ its −150..0° range) with leg and foot at 0. Its chain-grid history is 1.8172,
     `v² ≤ 2 ∫ α(q) dq`, with or without the joint's own damping. It lowers the ceilings by about 4%, on one joint
     only, because the acceleration is mostly the motor driving light limbs.
   - `prototype check` (2026-12-04): even joint ceilings set equal to the measured rollout peaks give a forward
-    range of ±73.3 m/s. Trained agents run at roughly 10–15 m/s (author's figure). So the remaining looseness
-    is gait-level: the bound has every chain joint at its peak at once, in the best pose. Gait-level speed
-    limits are a non-goal of this follow-on.
+    range of ±73.3 m/s. Trained agents run at roughly 10–15 m/s (a rough figure from general knowledge of
+    published results, not measured here). So the remaining looseness is gait-level: the bound has every chain
+    joint at its peak at once, in the best pose. Gait-level speed limits are a non-goal of this follow-on.
   - HalfCheetah is the task to watch when the analytic `k_c` is compared with the observed one (ADR-017).
 
 **forward max|Δf|** (`assumption; grid max`). Same form as Hopper over `a ∈ {±1}⁶`. `bfoot` gives 5.169 and
@@ -656,7 +660,7 @@ its −150..0° range) with leg and foot at 0. Its chain-grid history is 1.8172,
 - `observation`, not a derivation: α is within 2% of `τ_max / armature = 150 / 1 = 150` rad/s² (153 and 152.2).
   The grid max sets α; the ratio only suggests the armature dominates each joint's inertia.
 - These ceilings are the rigid-stop reach, and MuJoCo's soft stops exceed them: the reset transient (excluded)
-  and a steady-state excess of about 4% (assumption 2, known violations).
+  and a steady-state excess of about 4% on the ankles and 1.7% on the hips (assumption 2, known violations).
 - Lever arms, front-left leg:
   - The leg body sits at the torso origin [src:ant.xml.leg1_body]. `aux_1` is at (0.2, 0.2, 0)
     [src:ant.xml.aux1_body], and `hip_1` turns about z there [src:ant.xml.hip1_joint]. Arm `0.2√2 = 0.2828` m.
@@ -760,10 +764,11 @@ give 3.739 (3.657 with the other legs at `qpos0`), and flight 1.32. The bound is
   - K holds the maximum possible dense reward at its default scale (ADR-014, under revisit since 2026-12-03). The
     typical per-step reward moves toward the terms with tighter ranges (next subsection).
 - **What the analytic arm is for** (author, 2026-12-04; ADR-017). Where the dynamics give a good gradient
-  approximation, analytic DARB saves work. Where they are complex or hard to bound, that motivates online DARB
+  approximation, analytic DARB saves work. Where they are complex or hard to measure, that motivates online DARB
   (stage 2, spec 4; ADR-008). Every task gets the analytic-against-observed comparison of `k_c` and of
-  performance. The author expects HalfCheetah to be the one to watch and the motivating example: its springs
-  dominate the drive, and its forward span stays gait-level loose.
+  performance. The author expects HalfCheetah to be the one to watch and the motivating example.
+  - This document's numbers fit that expectation: HalfCheetah's spring parts are at least its actuator parts on
+    every joint, and its forward span stays gait-level loose (HalfCheetah section).
 
 ### Dense swing per step
 

@@ -443,8 +443,8 @@ def joint_speed_limits(u: Any, spec: GridSpec = GridSpec()) -> dict[int, JointSp
     ``α`` is the max of ``joint_accel`` over the same modes and configurations as ``forward_bound``'s max|df|:
     per welded foot, the chain joints on a converged grid and the other legs' joints on a 3-point grid with top-3
     refinement; in flight (``A = M⁻¹``), every leg joint on a 3-point grid, the top 3 combinations refined over
-    each leg's chain (``_mode_search``). Ignoring damping during the stroke only raises the reach, so the ceiling
-    stays conservative given ``α``.
+    each leg's chain (``_mode_search``). The reach assumes a stroke from rest against a rigid stop; MuJoCo's soft
+    joint limits violate that on Ant (``docs/analytic_gradients.md``), so the ceiling is an assumption, not a bound.
 
     Args:
         u: Unwrapped MuJoCo env.
@@ -738,9 +738,10 @@ _FORWARD_ASSUMPTIONS = (
         "joint-speed ceiling is min(terminal, sqrt(2*alpha*travel)); the terminal is (gear*max|ctrlrange| + max "
         "spring torque over the range + |g|*sum of subtree mass*lever from the joint anchor)/damping, so springs and "
         "gravity are in, inertial coupling and constraint forces (contact, weld, joint limits) left out; a stroke "
-        "starts from rest and covers at most the travel against a rigid stop (joint stops use MuJoCo's default "
-        "solref damping ratio 1, critically damped, no bounce); alpha includes gravity and springs at zero joint "
-        "velocity, Coriolis and centrifugal terms left out; alpha is a grid max over the forward-rate domain. Known "
+        "starts from rest and covers at most the travel against a rigid stop (rigid stop assumed; MuJoCo's soft "
+        "joint limits violate it on Ant, see docs/analytic_gradients.md); alpha includes gravity and springs at "
+        "zero joint velocity, Coriolis and centrifugal terms left out; alpha is a grid max over the forward-rate "
+        "domain. Known "
         "violations on Ant: the reset transient (init_qpos ankles at 0 deg lie outside their +-[30, 70] deg ranges, "
         "~21 rad/s expulsion, excluded because no action causes it) and the steady-state soft-stop excess (ankles "
         "<= 15.18 rad/s against 14.58, hips ~18.2 against 17.90)"

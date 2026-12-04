@@ -182,10 +182,10 @@ This file documents key architectural decisions, their context, and trade-offs.
 
 **Decision (author rulings 2026-12-04; revises ADR-013 and ADR-016):**
 - Terminal = (gear·max|ctrlrange| + spring + gravity)/damping, closed form. Spring = stiffness·max(|lo − ref|, |hi − ref|); gravity = |g|·Σ subtree mass × kinematic path lever from the joint anchor (configuration- and orientation-free). Inertial coupling and constraint forces left out (stated; rollout-checked).
-- Travel reach √(2αθ) kept, labelled `assumption` (rigid stop). Known Ant violations stated: reset transient (~21 rad/s, excluded because no action causes it and k_c measures control-driven change) and steady-state soft-stop excess (ankles ≤ 15.18 against 14.58, hips ≈ 18.2 against 17.90, about 4%).
+- Travel reach √(2αθ) kept, labelled `assumption` (rigid stop). Known Ant violations stated: reset transient (~21 rad/s, excluded because no action causes it and k_c measures control-driven change) and steady-state soft-stop excess (ankles ≤ 15.18 against 14.58, hips ≈ 18.2 against 17.90; ankles ≈4% low, hips ≈1.7%).
 - Pitch window on terminating tasks with `healthy_angle_range` (Hopper, Walker2d): w_max = √(2·α_pitch·(W + α_pitch·dt²/8)) by a backward-time argument; joint-limit forces and velocity-product terms left out of α_pitch (stated); v_max = vertex max of ‖Gq̇‖ over the speed box cut by the slab |c·q̇| ≤ w_max; range = v_max + max|Δf| (terminating step pays forward reward).
 - Slow rollout validation (`tests/test_analytic_validation.py`) checks joint speed, pitch rate and x_velocity and never sets a value; Ant's joint-speed check is `xfail(strict=True)`.
-- Framing (author): analytic DARB where the dynamics give a good gradient approximation; online DARB (stage 2, spec 4, ADR-008) where they are complex or hard to bound. Every task gets the analytic-vs-observed comparison of k_c and performance; HalfCheetah is expected to be the one to watch and the motivating example.
+- Framing (author): analytic DARB where the dynamics give a good gradient approximation; online DARB (stage 2, spec 4, ADR-008) where they are complex or hard to measure. Every task gets the analytic-vs-observed comparison of k_c and performance; HalfCheetah is expected to be the one to watch and the motivating example.
 
 **Alternatives Considered:**
 - Soft-stop cycle ceiling (MuJoCo solref/solimp model with bang-bang search) -> dropped: underdamped effective stops break the one-switch argument; would need unsupported guesses.
@@ -193,7 +193,7 @@ This file documents key architectural decisions, their context, and trade-offs.
 - Measured-peak ceilings -> rejected as a method (experience, not derivation); prototype gives HalfCheetah ±73.3 m/s even so, so the looseness is gait-level, a non-goal.
 
 **Consequences:**
-- Forward ranges: Hopper ±58.03 → ±40.46, Walker2d ±232 → ±174.1, HalfCheetah ±44.71 → ±120.6 (now a bound), Ant ±13.31 unchanged. ADR-014 stays under revisit.
+- Forward ranges: Hopper ±58.03 → ±40.46, Walker2d ±232 → ±174.1, HalfCheetah ±44.71 → ±120.6 (terminal now a bound, under the stated exclusions), Ant ±13.31 unchanged. ADR-014 stays under revisit.
 - Walker2d dof 8 rollout peak 109.16 against 110.71 (1.4% margin); x_velocity validation is weak (peaks 3–5 m/s against ranges 13–174). See `docs/analytic_gradients.md`.
 
 ## Usage Tips

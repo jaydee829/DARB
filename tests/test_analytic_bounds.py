@@ -114,11 +114,13 @@ def test_forward_df_scales_with_dt():
 def test_forward_notes_state_domain_modes_and_assumptions(hopper_forward):
     notes = hopper_forward.notes
     assert "sit at qpos0 during the grid" not in notes
+    assert "critically damped" not in notes  # a soft stop can expel the joint (Ant), so no "no bounce" claim
     assert "flight (no foot welded" in notes and "not a proof" in notes
     for phrase in (
         "travel",
         "Coriolis",
-        "critically damped",
+        "rigid stop assumed",
+        "soft joint limits violate it",
         "step-average",
         "2x loose",
         "symmetric",
@@ -258,6 +260,7 @@ def test_contact_bound_ant(ant_contact):
 def test_contact_notes_state_saturation_and_assumptions(ant_contact):
     notes = ant_contact.notes
     assert "sit at qpos0 during the grid" not in notes
+    assert "critically damped" not in notes  # a soft stop can expel the joint (Ant), so no "no bounce" claim
     assert "every entry of every foot saturates" in notes
     assert "non-foot cfrc_ext entries" in notes and "solref/solimp" in notes
 
