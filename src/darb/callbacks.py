@@ -1,0 +1,165 @@
+"""SB3 callbacks that observe training without changing it."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any
+
+import gymnasium as gym
+import mlflow
+import numpy as np
+from mujoco import mj_copyData  # ty: ignore[missing-module-member]  # native stubs lack it
+from stable_baselines3.common.callbacks import BaseCallback
+from stable_baselines3.common.vec_env import DummyVecEnv
+
+from darb.provenance import _sha256
+from darb.tracker_log import TrackerLog, analytic_reference, save_log, summarize
+from darb.training import component_env, make_env
+
+
+def _layout(model: Any) -> tuple[int, ...]:
+    """Size fields that must agree for ``mj_copyData`` between two models to be memory-safe."""
+    return (model.nq, model.nv, model.nu, model.na, model.nbody, model.nbuffer, model.narena)
+
+
+class GradientTracker(BaseCallback):
+    """Records every training step's components ``f`` and the zero-action counterfactual ``f0``.
+
+    ``f0`` comes from a shadow env per training env: before each step the training env's whole ``MjData`` is copied
+    into the shadow, which is then stepped with a zero action. A full copy rather than ``mj_getState``: some envs
+    (Ant v5) read derived quantities such as ``xpos`` before stepping, which lag ``qpos`` by one ``mj_step`` and
+    are not part of any ``mjtState`` spec; the copy also carries the solver warm start. The shadow is only ever written from the
+    training env, never the reverse, and nothing here draws from a global RNG, so training is unchanged.
+
+    Attributes:
+        log: The ``TrackerLog`` of the run so far (complete after training ends).
+    """
+
+    def __init__(
+        self,
+        env_id: str,
+        out_path: Path,
+        half_life: int = 10_000,
+        analytic_csv: Path | None = None,
+        env_kwargs: Mapping[str, Any] | None = None,
+        log_to_mlflow: bool = True,
+    ) -> None:
+        """Configures the tracker.
+
+        Args:
+            env_id: Gymnasium id of the training env; the shadows are built from it.
+            out_path: Where the raw log (``.npz``) is written at the end of training.
+            half_life: Half-life in pooled transitions for the decayed-max summaries.
+            analytic_csv: Spec-1 ``analytic_bounds.csv``; adds analytic-range ``k_c`` summaries when given.
+            env_kwargs: ``gym.make`` kwargs, matching the training env's.
+            log_to_mlflow: Log summaries to the active MLflow run at the end of each rollout.
+        """
+        super().__init__()
+        self.env_id = env_id
+        self.out_path = Path(out_path)
+        self.half_life = half_life
+        self.analytic_csv = Path(analytic_csv) if analytic_csv is not None else None
+        self.env_kwargs = dict(env_kwargs or {})
+        self.log_to_mlflow = log_to_mlflow
+        self.analytic_ranges: dict[str, float] | None = None
+        if self.analytic_csv is not None:
+            ref = analytic_reference(self.analytic_csv, env_id)
+            self.analytic_ranges = {c: v["range"] for c, v in ref.items()}
+        self.log: TrackerLog
+        self._envs: list[gym.Env] = []
+        self._shadows: list[gym.Env] = []
+        self._f: list[np.ndarray] = []
+        self._f0: list[np.ndarray] = []
+        self._terminated: list[np.ndarray] = []
+        self._truncated: list[np.ndarray] = []
+        self._rollout_start = 0
+
+    def _init_callback(self) -> None:
+        base = self.training_env.unwrapped
+        if not isinstance(base, DummyVecEnv):
+            raise TypeError(f"GradientTracker needs a DummyVecEnv base to read env state, got {type(base).__name__}")
+        self._envs = list(base.envs)
+        self._shadows = []
+        for _ in self._envs:
+            shadow = make_env(self.env_id, **self.env_kwargs)
+            shadow.reset(seed=0)
+            self._shadows.append(shadow)
+        specs = component_env(self._shadows[0]).specs
+        self._names = [s.name for s in specs]
+        self._kinds = [s.kind for s in specs]
+        u: Any = self._shadows[0].unwrapped
+        self._dt = float(u.dt)
+        space: Any = self._shadows[0].action_space
+        self._zero = np.zeros(space.shape, dtype=space.dtype)
+        for env in self._envs:
+            src: Any = env.unwrapped
+            if _layout(src.model) != _layout(u.model):
+                raise ValueError(f"training env model differs from {self.env_id}; pass the training env_kwargs")
+
+    def _copy_pre_states(self) -> None:
+        """Loads each training env's current data, the next step's pre-state, into its shadow."""
+        for env, shadow in zip(self._envs, self._shadows, strict=True):
+            src: Any = env.unwrapped
+            dst: Any = shadow.unwrapped
+            mj_copyData(dst.data, dst.model, src.data)
+
+    def _on_training_start(self) -> None:
+        self._timestep0 = self.num_timesteps
+        self._f, self._f0, self._terminated, self._truncated = [], [], [], []
+        self._rollout_start = 0
+        if self.analytic_csv is not None and mlflow.active_run() is not None:
+            mlflow.set_tag("analytic_csv_sha256", _sha256(self.analytic_csv))
+        # Pre-states are captured after SB3's initial reset, which happens before training start.
+        self._copy_pre_states()
+
+    def _on_step(self) -> bool:
+        infos = self.locals["infos"]
+        dones = self.locals["dones"]
+        n = len(self._envs)
+        f = np.empty((n, len(self._names)), dtype=np.float32)
+        f0 = np.empty_like(f)
+        terminated = np.empty(n, dtype=bool)
+        truncated = np.empty(n, dtype=bool)
+        for e, shadow in enumerate(self._shadows):
+            # The shadow is never reset after construction; its own done flags (e.g. its TimeLimit) are ignored.
+            _, _, _, _, info0 = shadow.step(self._zero)
+            f0[e] = [info0["darb_components"][c] for c in self._names]
+            f[e] = [infos[e]["darb_components"][c] for c in self._names]
+            truncated[e] = bool(infos[e].get("TimeLimit.truncated", False))
+            terminated[e] = bool(dones[e]) and not truncated[e]
+        self._f.append(f)
+        self._f0.append(f0)
+        self._terminated.append(terminated)
+        self._truncated.append(truncated)
+        # DummyVecEnv has already auto-reset finished envs, so this is the next step's pre-state.
+        self._copy_pre_states()
+        return True
+
+    def _build_log(self) -> TrackerLog:
+        n, k = len(self._envs), len(self._names)
+        return TrackerLog(
+            names=list(self._names),
+            kinds=list(self._kinds),
+            f=np.stack(self._f) if self._f else np.empty((0, n, k), dtype=np.float32),
+            f0=np.stack(self._f0) if self._f0 else np.empty((0, n, k), dtype=np.float32),
+            terminated=np.stack(self._terminated) if self._terminated else np.empty((0, n), dtype=bool),
+            truncated=np.stack(self._truncated) if self._truncated else np.empty((0, n), dtype=bool),
+            dt=self._dt,
+            timestep0=self._timestep0,
+        )
+
+    def _on_rollout_end(self) -> None:
+        rows = len(self._f)
+        if self.log_to_mlflow and mlflow.active_run() is not None:
+            self.log = self._build_log()
+            metrics = summarize(self.log, rows, self.half_life, self.analytic_ranges, rollout_start=self._rollout_start)
+            mlflow.log_metrics(metrics, step=self.num_timesteps)
+        self._rollout_start = rows
+
+    def _on_training_end(self) -> None:
+        self.log = self._build_log()
+        self.out_path.parent.mkdir(parents=True, exist_ok=True)
+        save_log(self.log, self.out_path)
+        for shadow in self._shadows:
+            shadow.close()
