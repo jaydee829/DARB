@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import platform
 import time
+import warnings
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
@@ -72,6 +73,18 @@ def _retry_when_locked(fn: Callable[[], Any]) -> Any:
             time.sleep(_LOCK_BACKOFF_S * 2**attempt)
 
 
+def write_or_warn(write: Callable[[], Any]) -> None:
+    """Runs an MLflow write with lock retries; a write that still fails is warned about and dropped.
+
+    MLflow is only the index: ``run.json``, ``eval.csv`` and ``tracker.npz`` are the record, so a lost write must
+    not fail a training job and discard its run directory.
+    """
+    try:
+        _retry_when_locked(write)
+    except Exception as exc:  # noqa: BLE001
+        warnings.warn(f"MLflow write failed, continuing without it: {exc!r}", RuntimeWarning, stacklevel=2)
+
+
 class MLflowOutputFormat(KVWriter):
     """SB3 logger output that forwards numeric values to the active MLflow run."""
 
@@ -90,7 +103,7 @@ class MLflowOutputFormat(KVWriter):
             and "mlflow" not in (key_excluded.get(key) or ())
         }
         if metrics:
-            _retry_when_locked(lambda: mlflow.log_metrics(metrics, step=step))
+            write_or_warn(lambda: mlflow.log_metrics(metrics, step=step))
 
     def close(self) -> None:
         """No-op: the MLflow run belongs to the caller, not to the logger."""
@@ -130,4 +143,5 @@ __all__ = [
     "provenance_tags",
     "sb3_mlflow_logger",
     "tracking_uri",
+    "write_or_warn",
 ]

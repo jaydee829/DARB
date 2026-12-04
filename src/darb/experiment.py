@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import mlflow
+from mlflow.tracking import MlflowClient
 
 from darb.callbacks import GradientTracker, LearningCurveEval
 from darb.tracking import (
@@ -21,6 +22,7 @@ from darb.tracking import (
     provenance_tags,
     sb3_mlflow_logger,
     tracking_uri,
+    write_or_warn,
 )
 from darb.training import RUN_INFO, train_ppo
 
@@ -58,6 +60,19 @@ def _params(
     params.update({f"tracker.{k}": str(v) for k, v in tracker.items()})
     params.update({f"eval.{k}": str(v) for k, v in evaluation.items()})
     return params
+
+
+def _terminate(run_id: str, status: str) -> None:
+    """Ends ``run_id`` with ``status``; safe to retry.
+
+    ``mlflow.end_run`` pops the fluent run stack before writing, so a retry after a failed write goes straight to the
+    client.
+    """
+    active = mlflow.active_run()
+    if active is not None and active.info.run_id == run_id:
+        mlflow.end_run(status)
+    else:
+        MlflowClient().set_terminated(run_id, status)
 
 
 def run_job(
@@ -120,8 +135,8 @@ def run_job(
     try:
         exp_id = _retry_when_locked(lambda: get_or_create_experiment(experiment, root))
         run = _retry_when_locked(lambda: mlflow.start_run(experiment_id=exp_id, run_name=f"{env_id}/{arm}/{seed}"))
-        # The context manager ends the run FAILED when the body raises.
-        with run:
+        status = "FAILED"
+        try:
             tags = {
                 **provenance_tags(Path(config_path) if config_path is not None else None),
                 "run_dir": str(out),
@@ -162,6 +177,11 @@ def run_job(
             except BaseException:
                 shutil.rmtree(tmp, ignore_errors=True)
                 raise
+            status = "FINISHED"
+        finally:
+            # Past this point the run directory is complete (or already removed), so a lost status is only a stale
+            # index entry: warn rather than fail the job or mask the training error.
+            write_or_warn(lambda: _terminate(run.info.run_id, status))
     finally:
         mlflow.set_tracking_uri(previous_uri)
     return str(out)

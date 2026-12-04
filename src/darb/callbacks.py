@@ -17,6 +17,7 @@ from stable_baselines3.common.vec_env import DummyVecEnv
 
 from darb.provenance import _sha256
 from darb.tracker_log import TrackerLog, analytic_reference, save_log, summarize
+from darb.tracking import write_or_warn
 from darb.training import component_env, make_env
 
 
@@ -111,7 +112,8 @@ class GradientTracker(BaseCallback):
         self._f, self._f0, self._terminated, self._truncated = [], [], [], []
         self._rollout_start = 0
         if self.analytic_csv is not None and mlflow.active_run() is not None:
-            mlflow.set_tag("analytic_csv_sha256", _sha256(self.analytic_csv))
+            sha = _sha256(self.analytic_csv)
+            write_or_warn(lambda: mlflow.set_tag("analytic_csv_sha256", sha))
         # Pre-states are captured after SB3's initial reset, which happens before training start.
         self._copy_pre_states()
 
@@ -156,7 +158,8 @@ class GradientTracker(BaseCallback):
         if self.log_to_mlflow and mlflow.active_run() is not None:
             self.log = self._build_log()
             metrics = summarize(self.log, rows, self.half_life, self.analytic_ranges, rollout_start=self._rollout_start)
-            mlflow.log_metrics(metrics, step=self.num_timesteps)
+            step = self.num_timesteps
+            write_or_warn(lambda: mlflow.log_metrics(metrics, step=step))
         self._rollout_start = rows
 
     def _on_training_end(self) -> None:
@@ -174,8 +177,10 @@ class LearningCurveEval(BaseCallback):
     comparable across reward weightings. Evaluation uses its own env and a frozen copy of the observation
     statistics, and never touches the training env, ``VecNormalize`` or any global RNG, so training is unchanged.
 
-    Points are step 0, each time ``num_timesteps`` crosses a multiple of ``eval_every`` (checked at rollout ends,
-    recorded at the actual step), and the end of training.
+    Points are step 0, each time ``num_timesteps`` crosses a multiple of ``eval_every``, and the end of training
+    (always, with ``final_eval_episodes``). Crossings are checked at rollout starts: SB3 runs ``train()`` after a
+    rollout's end, so only at the next rollout's start has the policy seen ``num_timesteps`` steps. Each point is
+    recorded at the actual step. If a periodic point and the final one share a step, the final one replaces it.
     """
 
     def __init__(
@@ -202,6 +207,8 @@ class LearningCurveEval(BaseCallback):
             log_to_mlflow: Log ``eval/mean_return`` to the active MLflow run at each point.
         """
         super().__init__()
+        if eval_every <= 0:
+            raise ValueError(f"eval_every must be positive, got {eval_every}")
         self.env_id = env_id
         self.out_csv = Path(out_csv)
         self.eval_every = eval_every
@@ -242,7 +249,8 @@ class LearningCurveEval(BaseCallback):
         self._last_step = self.num_timesteps
         self._write()
         if self.log_to_mlflow and mlflow.active_run() is not None:
-            mlflow.log_metric("eval/mean_return", float(np.mean(returns)), step=self.num_timesteps)
+            mean, step = float(np.mean(returns)), self.num_timesteps
+            write_or_warn(lambda: mlflow.log_metric("eval/mean_return", mean, step=step))
 
     def _write(self) -> None:
         self.out_csv.parent.mkdir(parents=True, exist_ok=True)
@@ -258,14 +266,14 @@ class LearningCurveEval(BaseCallback):
     def _on_step(self) -> bool:
         return True
 
-    def _on_rollout_end(self) -> None:
+    def _on_rollout_start(self) -> None:
         last = self._last_step or 0
         if self.num_timesteps // self.eval_every > last // self.eval_every:
             self._evaluate(self.eval_episodes)
 
     def _on_training_end(self) -> None:
-        if self._last_step != self.num_timesteps:
-            self._evaluate(self.eval_episodes if self.final_eval_episodes is None else self.final_eval_episodes)
+        self._rows = [r for r in self._rows if r[0] != self.num_timesteps]
+        self._evaluate(self.eval_episodes if self.final_eval_episodes is None else self.final_eval_episodes)
         if self._env is not None:
             self._env.close()
             self._env = None

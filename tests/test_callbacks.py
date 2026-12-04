@@ -20,7 +20,7 @@ from darb.callbacks import GradientTracker, LearningCurveEval
 from darb.provenance import _sha256
 from darb.tracker_log import analytic_reference, consecutive_abs_df, load_log, summarize
 from darb.tracking import get_or_create_experiment, tracking_uri
-from darb.training import make_env, train_ppo
+from darb.training import load_policy, make_env, train_ppo
 
 ENV = "Hopper-v5"
 PPO_KW: dict[str, Any] = {"n_steps": 64, "batch_size": 64}
@@ -253,6 +253,47 @@ def test_eval_points_include_zero_and_end(tmp_path):
     assert all(steps.count(s) == 2 for s in set(steps))
 
 
+def test_final_point_uses_final_eval_episodes_on_aligned_budget(tmp_path):
+    csv_path = tmp_path / "curve.csv"
+    train_ppo(
+        ENV, None, seed=0, total_timesteps=STEPS, out_dir=tmp_path / "r", n_envs=N_ENVS, ppo_kwargs=PPO_KW,
+        callbacks=[LearningCurveEval(ENV, csv_path, eval_every=128, eval_episodes=1, final_eval_episodes=3)],
+    )  # fmt: skip
+    steps = [int(r["step"]) for r in _read_curve(csv_path)]
+    assert steps == [0, 128, STEPS, STEPS, STEPS]
+
+
+def _score_saved(run_dir: Path, seeds: list[int]) -> list[float]:
+    policy = load_policy(run_dir, deterministic=True)
+    env = make_env(ENV)
+    out = []
+    for seed in seeds:
+        obs, _ = env.reset(seed=seed)
+        ret, done = 0.0, False
+        while not done:
+            obs, r, term, trunc, _ = env.step(policy(obs))
+            ret += float(r)
+            done = term or trunc
+        out.append(ret)
+    return out
+
+
+def test_final_point_scores_the_saved_model(tmp_path):
+    csv_path = tmp_path / "curve.csv"
+    run_dir = train_ppo(
+        ENV, None, seed=0, total_timesteps=STEPS, out_dir=tmp_path / "r", n_envs=N_ENVS, ppo_kwargs=PPO_KW,
+        callbacks=[LearningCurveEval(ENV, csv_path, eval_every=128, eval_episodes=1, final_eval_episodes=3)],
+    )  # fmt: skip
+    final = [r for r in _read_curve(csv_path) if int(r["step"]) == STEPS]
+    want = _score_saved(run_dir, [int(r["seed"]) for r in final])
+    assert [float(r["return"]) for r in final] == pytest.approx(want, rel=1e-9)
+
+
+def test_eval_rejects_non_positive_interval(tmp_path):
+    with pytest.raises(ValueError):
+        LearningCurveEval(ENV, tmp_path / "c.csv", eval_every=0)
+
+
 def test_eval_seeds_shared_across_arms(tmp_path):
     curves = []
     for name, w in (("a", {"forward": 1.0, "ctrl": 1.0}), ("b", {"forward": 9.0, "ctrl": 0.1})):
@@ -298,3 +339,51 @@ def test_eval_scores_raw_reward(tmp_path):
             ret += float(r)
             done = term or trunc
         assert float(row["return"]) == pytest.approx(ret, rel=1e-9)
+
+
+def _locked_for(n_failures: float, real: Any) -> Any:
+    calls = {"n": 0}
+
+    def write(*args: Any, **kwargs: Any) -> Any:
+        calls["n"] += 1
+        if calls["n"] <= n_failures:
+            raise mlflow.exceptions.MlflowException("(sqlite3.OperationalError) database is locked")
+        return real(*args, **kwargs)
+
+    return write
+
+
+def _tracked_eval_run(tmp_path: Path, store: Path) -> str:
+    exp = get_or_create_experiment("lock_test", store)
+    cbs = [
+        GradientTracker(ENV, tmp_path / "log.npz", analytic_csv=ANALYTIC_CSV),
+        LearningCurveEval(ENV, tmp_path / "curve.csv", eval_every=128, eval_episodes=1),
+    ]
+    with mlflow.start_run(experiment_id=exp) as run:
+        train_ppo(
+            ENV, None, seed=0, total_timesteps=STEPS, out_dir=tmp_path / "r", n_envs=N_ENVS, ppo_kwargs=PPO_KW,
+            callbacks=cbs,
+        )  # fmt: skip
+    return run.info.run_id
+
+
+def test_callback_mlflow_writes_retry_when_locked(tmp_path, store, monkeypatch):
+    monkeypatch.setattr("darb.tracking._LOCK_BACKOFF_S", 0.0)
+    monkeypatch.setattr(mlflow, "log_metric", _locked_for(2, mlflow.log_metric))
+    monkeypatch.setattr(mlflow, "log_metrics", _locked_for(2, mlflow.log_metrics))
+    monkeypatch.setattr(mlflow, "set_tag", _locked_for(2, mlflow.set_tag))
+    run_id = _tracked_eval_run(tmp_path, store)
+    run = MlflowClient().get_run(run_id)
+    assert run.data.tags["analytic_csv_sha256"] == _sha256(ANALYTIC_CSV)
+    assert [m.step for m in MlflowClient().get_metric_history(run_id, "eval/mean_return")] == [0, 128, STEPS]
+    assert "tracker/consecutive/all/max/forward" in run.data.metrics
+
+
+def test_callback_mlflow_failure_warns_and_training_continues(tmp_path, store, monkeypatch):
+    monkeypatch.setattr("darb.tracking._LOCK_BACKOFF_S", 0.0)
+    for name in ("log_metric", "log_metrics", "set_tag"):
+        monkeypatch.setattr(mlflow, name, _locked_for(math.inf, getattr(mlflow, name)))
+    with pytest.warns(RuntimeWarning, match="MLflow write failed"):
+        _tracked_eval_run(tmp_path, store)
+    assert (tmp_path / "log.npz").exists()
+    assert sorted({int(r["step"]) for r in _read_curve(tmp_path / "curve.csv")}) == [0, 128, STEPS]

@@ -151,3 +151,23 @@ def test_smoke_study_end_to_end(tmp_path):
         f"Hopper-v5/{arm}/{seed}" for arm in ("analytic", "default") for seed in (0, 1)
     ]
     assert {r.info.status for r in runs} == {"FINISHED"}
+
+
+def test_run_job_end_retries_when_locked(tmp_path, store, monkeypatch):
+    monkeypatch.setattr("darb.tracking._LOCK_BACKOFF_S", 0.0)
+    real = MlflowClient.set_terminated
+    calls = {"n": 0}
+
+    def set_terminated(self: MlflowClient, *args: Any, **kwargs: Any) -> None:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise mlflow.exceptions.MlflowException("(sqlite3.OperationalError) database is locked")
+        real(self, *args, **kwargs)
+
+    monkeypatch.setattr(MlflowClient, "set_terminated", set_terminated)
+    out = Path(run_job(**_job(tmp_path, store)))
+    _, run = _only_run(store)
+    assert run.info.status == "FINISHED"
+    assert calls["n"] == 2
+    assert (out / "run.json").exists()
+    assert mlflow.active_run() is None
