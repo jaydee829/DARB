@@ -1,0 +1,2 @@
+task,arm,default_arm,auc_iqm,auc_low,auc_high,default_auc_iqm,auc_diff,auc_diff_low,auc_diff_high,wilcoxon_stat,wilcoxon_p,spearman,final_iqm,default_final_iqm,final_diff,final_diff_low,final_diff_high,steps_to_threshold_iqm,default_steps_to_threshold_iqm,n_reached,default_n_reached,n_seeds,default_n_seeds,threshold
+Hopper-v5,analytic,default,110.0733273,109.0704316,111.0762231,111.4099998,-1.336672477,-3.642412697,0.9690677426,1,1,1,113.7743712,119.1210611,-5.346689908,-14.56965079,3.87627097,0,0,2,2,2,2,119.798187
