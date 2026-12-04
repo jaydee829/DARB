@@ -86,7 +86,8 @@ Two per-step changes are tracked (author, 2026-12-04):
   will almost certainly use, since f(s, 0) is not computable in many environments.
 - **Action-driven** Δf = f(s, a) − f(s, 0): the quantity spec 1's analytic bound measures (ADR-013). Computed on a
   separate shadow env per training env: before each training step the tracker copies the training env's full
-  MuJoCo state (`mj_getState`, integration state incl. warm start) into the shadow, steps the shadow with a = 0,
+  MuJoCo data (`mj_copyData`: integration state, warm start and derived quantities; Ant's forward reward reads
+  body `xpos`, which lags `qpos` by one `mj_step` and is in no `mj_getState` spec) into the shadow, steps the shadow with a = 0,
   and reads its components; f(s, a) is the training step's own components. Same definition as spec 1's numerical
   tightness check (direct one-step simulation), so reuse that code where it exists. The shadow is only read from
   the training env, never written to it, so training stays passive.
