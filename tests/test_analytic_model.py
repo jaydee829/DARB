@@ -148,3 +148,13 @@ def test_zero_damping_raises():
     u.model.dof_damping[4] = 0.0
     with pytest.raises(UnboundedBoundError):
         joint_speed_ceilings(u.model)
+
+
+def test_actuated_slide_joint_raises():
+    # A slide's gravity bound is a force, not a torque; a hinge lever would give wrong units.
+    xml = OFFSET_CHILD_ANCHOR.replace(
+        '<joint name="ja" type="hinge" axis="0 1 0" damping="1"/>',
+        '<joint name="ja" type="slide" axis="1 0 0" damping="1"/>',
+    )
+    with pytest.raises(ValueError, match="slide"):
+        terminal_torques(MjModel.from_xml_string(xml))

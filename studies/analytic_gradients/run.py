@@ -242,7 +242,7 @@ def cmd_bounds(study: Study) -> dict[str, tuple[dict[str, TermBound], dict[str, 
 
 
 def cmd_tightness(study: Study, per_task: Mapping[str, tuple[dict[str, TermBound], dict[str, float]]]) -> None:
-    """Writes ``tightness.csv`` and ``dense_swing.csv`` and prints a ``REORDER`` warning to stderr where k_c ordering changes."""
+    """Writes ``tightness.csv`` and ``dense_swing.csv``; warns ``REORDER`` on stderr where k_c ordering changes."""
     probe = probe_values(study.probe_stats)
     t_cfg = study.cfg["tightness"]
     frames = []

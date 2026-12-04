@@ -371,8 +371,8 @@ class JointSpeedLimit:
         reach: ``√(2·α·θ)``, the speed a stroke from rest reaches across the travel; ``inf`` if unlimited.
         ceiling: ``min(terminal, reach)``.
         binding: ``travel`` if the reach is below the terminal speed, else ``damping``.
-        notes: The terminal's three torque parts, then any modes whose ``α`` grid hit its cap unconverged but were
-            accepted as not binding.
+        notes: One line: the terminal's three torque parts, then any modes whose ``α`` grid hit its cap unconverged
+            but were accepted as not binding, ``; ``-separated.
     """
 
     dof: int
@@ -480,7 +480,7 @@ def joint_speed_limits(u: Any, spec: GridSpec = GridSpec()) -> dict[int, JointSp
         part = torques[dof]
         notes = (
             f"terminal torque: actuator {part.actuator:.6g}, spring {part.spring:.6g}, gravity {part.gravity:.6g} N*m"
-            + (f"\n{mode_notes}" if mode_notes else "")
+            + (f"; {mode_notes.replace(chr(10), '; ')}" if mode_notes else "")
         )
         joint = int(model.dof_jntid[dof])
         if model.jnt_limited[joint]:
@@ -506,8 +506,11 @@ def joint_speed_limits(u: Any, spec: GridSpec = GridSpec()) -> dict[int, JointSp
 class PitchWindow:
     """Cap on the torso pitch rate from the healthy pitch window of a terminating task.
 
-    While the episode runs, the torso pitch has stayed in ``(lo, hi)`` since reset, so a pitch rate built from rest
-    by an acceleration of at most ``alpha`` cannot exceed ``w_max = √(2·alpha·width)``.
+    While the episode runs, the torso pitch has stayed in ``(lo, hi)`` at every env-step boundary since reset. Run
+    time backwards from a state with pitch ``θ`` and rate ``ω > 0``: with ``|pitch accel| ≤ alpha``, the pitch ``s``
+    earlier is at least ``θ − ω·s + ½·alpha·s²``, which must stay ``≥ lo``; at ``s = ω/alpha`` this gives ``ω ≤ √(2·alpha·(θ − lo)) ≤ √(2·alpha·width)``, and the same on the upper edge for
+    ``ω < 0``. Health is checked only every env step ``dt``, and the parabola's excursion between two checks is at
+    most ``alpha·dt²/8``, so ``w_max = √(2·alpha·(width + alpha·dt²/8))``.
 
     Attributes:
         dof: The root pitch dof (the planar root's hinge).
@@ -516,7 +519,7 @@ class PitchWindow:
         width: ``W = hi − lo`` (rad).
         alpha: ``α_pitch``, the largest torso pitch acceleration over modes, configurations and ctrl vertices
             (rad/s²).
-        w_max: ``√(2·alpha·width)`` (rad/s).
+        w_max: ``√(2·alpha·(width + alpha·dt²/8))`` (rad/s), ``dt`` the env step.
         notes: Modes whose grid hit its cap unconverged but were accepted as not binding (empty if none).
     """
 
@@ -579,9 +582,9 @@ def pitch_window(u: Any, spec: GridSpec = GridSpec()) -> PitchWindow | None:
     alpha, mode_notes = combine_mode_maxima(modes)
     lo, hi = (float(x) for x in angle_range)
     width = hi - lo
-    return PitchWindow(
-        dof=dof, lo=lo, hi=hi, width=width, alpha=alpha, w_max=float(np.sqrt(2.0 * alpha * width)), notes=mode_notes
-    )
+    dt = float(u.dt)
+    w_max = float(np.sqrt(2.0 * alpha * (width + alpha * dt**2 / 8.0)))
+    return PitchWindow(dof=dof, lo=lo, hi=hi, width=width, alpha=alpha, w_max=w_max, notes=mode_notes)
 
 
 def slab_box_max_norm(g: np.ndarray, c: np.ndarray, box: np.ndarray, w: float) -> float:
@@ -772,9 +775,14 @@ _FORWARD_ASSUMPTIONS = (
 
 
 _PITCH_WINDOW_ASSUMPTION = (
-    "pitch window: while the episode runs the torso pitch has stayed inside healthy_angle_range (width W) since "
-    "reset, and a pitch rate is built from rest (reset noise ignored), so |pitch rate| <= w_max = "
-    "sqrt(2*alpha_pitch*W); alpha_pitch is the largest |torso pitch acceleration| over the ctrl vertices at zero "
+    "pitch window: while the episode runs the torso pitch has stayed inside healthy_angle_range (width W) at every "
+    "env-step boundary since reset; running time backwards from pitch theta and rate omega, theta - omega*s + "
+    "alpha*s^2/2 >= lo for all earlier s, and at s = omega/alpha this gives omega <= sqrt(2*alpha*(theta - lo)) <= "
+    "sqrt(2*alpha*W) (likewise at the upper edge); health is checked only every env step dt, so the pitch can leave "
+    "and re-enter between checks by at most alpha*dt^2/8, giving |pitch rate| <= w_max = "
+    "sqrt(2*alpha_pitch*(W + alpha_pitch*dt^2/8)); the reset pitch-rate noise is negligible (it adds omega0^2 ~ "
+    "(0.005)^2 to w_max^2); alpha_pitch is evaluated at zero velocity, so the velocity-product (Coriolis and "
+    "centrifugal) terms are excluded, an assumption the rollout validation checks; alpha_pitch is the largest |torso pitch acceleration| over the ctrl vertices at zero "
     "velocity, gravity and springs included, joint-limit constraint forces left out (the rigid-stop assumption of "
     "the joint ceilings), impacts excluded, a grid max over each welded foot and flight on the forward-rate domain; "
     "with a foot welded the pitch rate is c*qdot (c the pitch row of the welded root map), so v_max is the vertex "
@@ -790,8 +798,8 @@ def forward_bound(u: Any, spec: GridSpec = GridSpec()) -> TermBound:
     ``v_max = max_feet max_grid Σ_j ‖G[:, j]‖ · q̇max_j`` gives the range ``(−v_max, v_max)``, gridded over each
     foot's chain joints. On tasks with a healthy pitch window (``pitch_window``), ``v_max`` is instead the max over
     the same grid of ``slab_box_max_norm(G, c, q̇max, w_max)`` and the range is ``±(v_max + max_abs_df)``, since
-    the terminating step leaves the window and still pays forward reward. ``max_abs_df`` is the max of ``forward_rate`` over modes (each foot welded, then
-    flight) and configurations: per foot, the chain joints on a converged grid and the other legs' joints on a
+    the terminating step leaves the window and still pays forward reward. ``max_abs_df`` is the max of
+    ``forward_rate`` over modes (each foot welded, then flight) and configurations: per foot, the chain joints on a converged grid and the other legs' joints on a
     3-point grid with top-3 refinement; in flight, every leg joint on a 3-point grid, the top 3 combinations
     refined over each leg's chain (``_mode_search``).
 
@@ -803,7 +811,8 @@ def forward_bound(u: Any, spec: GridSpec = GridSpec()) -> TermBound:
         The forward ``TermBound``.
 
     Raises:
-        GridNotConvergedError: If any grid reaches its cap without converging.
+        GridNotConvergedError: If a grid reaches its cap without converging and ``combine_mode_maxima`` cannot rule
+            it out as non-binding.
         UnboundedBoundError: If an actuated dof has zero damping.
     """
     model = u.model
@@ -861,7 +870,7 @@ def forward_bound(u: Any, spec: GridSpec = GridSpec()) -> TermBound:
             (
                 f"pitch window W {window.width:.6g} rad (healthy_angle_range {window.lo:g}..{window.hi:g}, dof "
                 f"{window.dof}), alpha_pitch {window.alpha:.6g} rad/s^2, w_max {window.w_max:.6g} rad/s"
-                + (f"; {window.notes}" if window.notes else "")
+                + (f"; {window.notes.replace(chr(10), '; ')}" if window.notes else "")
             ),
             f"pitch window: v_max {v_window:.6g} against {v_max:.6g} without it",
             f"range_max = v_max {v_window!r} + max|df| {df_max!r} (the terminating step still pays forward reward)",

@@ -78,6 +78,16 @@ def bang_bang_peaks(env_id: str, seed: int = 0) -> Peaks:
     return Peaks(joint=joint, pitch=pitch, x_velocity=x_velocity)
 
 
+@cache
+def _limits(env_id: str):
+    return joint_speed_limits(unwrapped(env_id))
+
+
+@cache
+def _window(env_id: str):
+    return pitch_window(unwrapped(env_id))
+
+
 @pytest.fixture(scope="module", params=TASKS)
 def env_id(request) -> str:
     return request.param
@@ -102,7 +112,7 @@ def test_joint_speed_within_ceiling(env_id, request):
                 ),
             )
         )
-    limits = joint_speed_limits(unwrapped(env_id))
+    limits = _limits(env_id)
     dofs = actuated_dofs(unwrapped(env_id).model)
     peaks = bang_bang_peaks(env_id).joint
     ceilings = np.array([limits[int(dof)].ceiling for dof in dofs])
@@ -112,7 +122,7 @@ def test_joint_speed_within_ceiling(env_id, request):
 
 @pytest.mark.slow
 def test_pitch_rate_within_window_cap(env_id):
-    window = pitch_window(unwrapped(env_id))
+    window = _window(env_id)
     peak = bang_bang_peaks(env_id).pitch
     if window is None:
         assert peak is None

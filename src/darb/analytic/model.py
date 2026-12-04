@@ -132,13 +132,15 @@ def terminal_torques(model: MjModel) -> dict[int, TerminalTorque]:
     Raises:
         UnboundedBoundError: If an actuated joint has a spring (stiffness > 0) but no range, so its spring torque
             is unbounded.
-        ValueError: If a body in an actuated joint's subtree has several joints, or a descendant joint is not a
-            hinge, so the gravity lever is not analysed.
+        ValueError: If an actuated joint is a slide (its gravity bound is a force, not a torque), a body in its
+            subtree has several joints, or a descendant joint is not a hinge, so the gravity lever is not analysed.
     """
     g = float(np.linalg.norm(model.opt.gravity))
     parts: dict[int, TerminalTorque] = {}
     for dof, torque in zip(actuated_dofs(model), torque_limits(model), strict=True):
         joint = int(model.dof_jntid[dof])
+        if int(model.jnt_type[joint]) == int(mjtJoint.mjJNT_SLIDE):
+            raise ValueError(f"actuated joint {joint} is a slide; its gravity bound is a force, not a torque")
         stiffness = float(model.jnt_stiffness[joint])
         spring = 0.0
         if stiffness > 0.0:

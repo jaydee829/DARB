@@ -267,7 +267,7 @@ def test_contact_bound_reads_model():
     assert contact_bound(unwrapped("Ant-v5", contact_force_range=(-2.0, 2.0)), coarse).range_min == -312.0
 
 
-def test_halfcheetah_ceilings_unchanged():
+def test_halfcheetah_ceilings_damping_bound():
     lim = joint_speed_limits(unwrapped("HalfCheetah-v5"), COARSE)
     term = joint_speed_ceilings(unwrapped("HalfCheetah-v5").model)
     assert {d: l.ceiling for d, l in lim.items()} == pytest.approx(term)
@@ -284,14 +284,22 @@ def test_ant_ceilings_travel_bound():
 
 def test_ceiling_scales_with_sqrt_travel():
     u = unwrapped("Ant-v5")
-    base = joint_speed_limits(u, COARSE)
+    base = joint_speed_limits(u, COARSE)[6]
     j = u.model.dof_jntid[6]
     lo, hi = u.model.jnt_range[j]
     mid = 0.5 * (lo + hi)
     u.model.jnt_range[j] = (mid - (hi - lo) / 8, mid + (hi - lo) / 8)  # quarter travel
-    new = joint_speed_limits(u, COARSE)
-    assert new[6].travel == pytest.approx(base[6].travel / 4)
-    assert new[6].reach == pytest.approx(math.sqrt(2 * new[6].accel * new[6].travel))
+    new = joint_speed_limits(u, COARSE)[6]
+    assert new.travel == pytest.approx(base.travel / 4)
+    # reach / sqrt(2*accel) = sqrt(travel), so quartering the travel halves it whatever accel does.
+    ratio = lambda l: l.reach / math.sqrt(2 * l.accel)
+    assert ratio(new) == pytest.approx(ratio(base) / 2)
+
+
+def test_joint_speed_notes_are_single_line_per_dof():
+    notes = forward_bound(unwrapped("Hopper-v5"), COARSE).notes
+    dof_lines = [ln for ln in notes.splitlines() if ln.startswith("dof ")]
+    assert len(dof_lines) == 3 and all("terminal torque" in ln for ln in dof_lines)
 
 
 def test_unlimited_joint_uses_terminal():
@@ -430,7 +438,8 @@ def test_pitch_window_hopper_values():
     w = pitch_window(unwrapped("Hopper-v5"), COARSE)
     assert w is not None
     assert w.width == pytest.approx(0.4) and w.alpha > 0
-    assert w.w_max == pytest.approx(math.sqrt(2 * w.alpha * w.width))
+    dt = unwrapped("Hopper-v5").dt
+    assert w.w_max == pytest.approx(math.sqrt(2 * w.alpha * (w.width + w.alpha * dt**2 / 8)))
     assert pitch_window(unwrapped("Hopper-v5", terminate_when_unhealthy=False), COARSE) is None
 
 
@@ -450,7 +459,7 @@ def test_pitch_accel_covers_sampled_configurations():
         m_inv = inverse_mass(m, d)
         drift = d.qfrc_passive - d.qfrc_bias
         for a in [m_inv, *(WeldedStance(m, body).projected_inverse_mass(d, m_inv) for body in stance_bodies(m))]:
-            best = max(best, float(np.abs(a[2] @ (b_tau @ corners + drift[:, None])).max()))
+            best = max(best, float(np.abs(a[w.dof] @ (b_tau @ corners + drift[:, None])).max()))
     assert best <= 1.01 * w.alpha
 
 
