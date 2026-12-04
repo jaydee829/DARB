@@ -1,0 +1,112 @@
+from pathlib import Path
+
+import numpy as np
+import pytest
+from scipy import stats
+
+from darb import analysis as an
+
+
+def test_iqm_matches_trim_mean():
+    x = np.arange(1, 9)
+    assert an.iqm(x) == stats.trim_mean(x, 0.25) == 4.5
+
+
+def test_auc_constant_curve():
+    steps = np.array([0, 50, 100])
+    assert an.auc(steps, np.full(3, 3.0), 100) == pytest.approx(3.0)
+    with pytest.raises(ValueError):
+        an.auc(np.array([50, 100]), np.array([3.0, 3.0]), 100)
+    with pytest.raises(ValueError):
+        an.auc(np.array([0, 50]), np.array([3.0, 3.0]), 100)
+
+
+def test_threshold_handles_negative_returns():
+    curves = np.array([[-10.0, -2.0]] * 5)
+    assert an.threshold(curves) == pytest.approx(-2.8)
+
+
+def test_steps_to_threshold_unreached_counts_budget():
+    steps = np.array([0, 50, 100])
+    assert an.steps_to_threshold(steps, np.array([0.0, 1.0, 2.0]), 1.0, 100) == (50, True)
+    assert an.steps_to_threshold(steps, np.array([0.0, 1.0, 2.0]), 5.0, 100) == (100, False)
+
+
+def test_paired_bootstrap_keeps_pairing():
+    default = np.random.default_rng(1).normal(0, 100, 15)
+    point, lo, hi = an.paired_bootstrap_iqm_diff(default, default + 1, 1000, 0)
+    assert point == pytest.approx(1)
+    assert lo == pytest.approx(1, abs=1e-12) and hi == pytest.approx(1, abs=1e-12)
+    _, ulo, uhi = an.bootstrap_iqm(default, 1000, 0)
+    assert uhi - ulo > 10
+
+
+def test_bootstrap_reproducible():
+    x = np.random.default_rng(2).normal(size=15)
+    assert an.bootstrap_iqm(x, 500, 7) == an.bootstrap_iqm(x, 500, 7)
+    point, lo, hi = an.bootstrap_iqm(x, 500, 7)
+    assert lo <= point <= hi
+
+
+def test_normalize_default_runs_zero_to_one():
+    assert an.normalize(np.array([-10.0, -2.0]), -10.0, -2.0).tolist() == [0.0, 1.0]
+
+
+def test_stratified_resamples_within_task():
+    scores = {"a": np.zeros(3), "b": np.ones(15)}
+    point, lo, hi = an.stratified_bootstrap_iqm(scores, 1000, 0)
+    assert (point, lo, hi) == (1.0, 1.0, 1.0)
+    shifted = {"a": np.zeros(3), "b": np.ones(15) * 2}
+    _, dlo, dhi = an.paired_stratified_bootstrap_iqm_diff(scores, shifted, 1000, 0)
+    assert dlo == dhi == 1.0
+
+
+def test_signed_rank_and_spearman_match_scipy():
+    rng = np.random.default_rng(3)
+    d, a = rng.normal(size=15), rng.normal(size=15)
+    stat, p = an.signed_rank(d, a)
+    ref = stats.wilcoxon(a - d)
+    assert (stat, p) == (ref.statistic, ref.pvalue)
+    assert an.spearman(d, a) == stats.spearmanr(d, a).statistic
+
+
+def test_curve_band_shapes():
+    curves = np.random.default_rng(4).normal(size=(15, 6))
+    mid, lo, hi = an.curve_band(curves, 200, 0)
+    assert mid.shape == lo.shape == hi.shape == (6,)
+    assert np.all(lo <= hi)
+
+
+def test_load_eval_curves(tmp_path: Path):
+    dirs = []
+    for i in range(2):
+        d = tmp_path / str(i)
+        d.mkdir()
+        (d / "eval.csv").write_text("step,episode,seed,return\n0,0,1,1.0\n0,1,2,3.0\n10,0,1,4.0\n10,1,2,6.0\n")
+        dirs.append(d)
+    steps, curves = an.load_eval_curves(dirs)
+    assert steps.tolist() == [0, 10]
+    assert curves.tolist() == [[2.0, 5.0], [2.0, 5.0]]
+    (dirs[1] / "eval.csv").write_text("step,episode,seed,return\n0,0,1,1.0\n5,0,1,2.0\n")
+    with pytest.raises(ValueError):
+        an.load_eval_curves(dirs)
+
+
+def test_arm_comparison_rows_columns():
+    rng = np.random.default_rng(5)
+    steps = np.array([0, 50, 100])
+    base = np.array([0.0, 5.0, 10.0])
+    curves = {
+        "default": base + rng.normal(size=(5, 3)),
+        "darb": base + 1 + rng.normal(size=(5, 3)),
+    }
+    rows = an.arm_comparison_rows(curves, steps, 100, "default")
+    assert len(rows) == 1
+    expected = {
+        "arm", "auc_iqm", "auc_low", "auc_high", "default_auc_iqm", "auc_diff", "auc_diff_low", "auc_diff_high",
+        "wilcoxon_stat", "wilcoxon_p", "spearman", "final_iqm", "default_final_iqm", "final_diff",
+        "final_diff_low", "final_diff_high", "steps_to_threshold_iqm", "default_steps_to_threshold_iqm",
+        "n_reached", "default_n_reached", "n_seeds", "threshold",
+    }  # fmt: skip
+    assert expected <= set(rows[0])
+    assert rows[0]["n_seeds"] == 5
