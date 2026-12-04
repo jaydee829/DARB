@@ -17,6 +17,7 @@ from darb.analytic.stance import (
     chain_dofs,
     inverse_mass,
     leg_dofs,
+    root_dofs,
     root_linear_dofs,
     set_configuration,
     stance_bodies,
@@ -245,7 +246,14 @@ class _StancePoint:
     The configuration maps dof to position; dofs it leaves out sit at ``qpos0``. ``speed`` needs a welded foot.
     """
 
-    def __init__(self, model: MjModel, body: int | None, dt: float, ceilings: Mapping[int, float]) -> None:
+    def __init__(
+        self,
+        model: MjModel,
+        body: int | None,
+        dt: float,
+        ceilings: Mapping[int, float],
+        window: PitchWindow | None = None,
+    ) -> None:
         self._model = model
         self._data = MjData(model)
         self._dt = dt
@@ -253,14 +261,27 @@ class _StancePoint:
         self._lin = root_linear_dofs(model)
         self._b_tau = actuation_matrix(model) * torque_limits(model)
         self._vertices = _ctrl_vertices(model)
+        self._window = window
         if self._stance is not None:
             self._qdot_max = np.array([ceilings[int(d)] for d in self._stance.chain])
+            self._lin_rows = np.isin(self._stance.root, self._lin)
+            if window is not None:
+                self._pitch_row = int(np.flatnonzero(self._stance.root == window.dof)[0])
 
     def speed(self, q: dict[int, float]) -> float:
         if self._stance is None:
             raise ValueError("speed needs a welded stance foot")
         set_configuration(self._model, self._data, q)
         return float(np.linalg.norm(self._stance.velocity_map(self._data), axis=0) @ self._qdot_max)
+
+    def windowed_speed(self, q: dict[int, float]) -> float:
+        if self._stance is None or self._window is None:
+            raise ValueError("windowed_speed needs a welded stance foot and a pitch window")
+        set_configuration(self._model, self._data, q)
+        root_map = self._stance.root_map(self._data)
+        return slab_box_max_norm(
+            root_map[self._lin_rows], root_map[self._pitch_row], self._qdot_max, self._window.w_max
+        )
 
     def rate(self, q: dict[int, float]) -> float:
         set_configuration(self._model, self._data, q)
@@ -270,7 +291,12 @@ class _StancePoint:
 
 
 def _accel_at(
-    model: MjModel, data: MjData, stance: WeldedStance | None, b_tau: np.ndarray, vertices: np.ndarray
+    model: MjModel,
+    data: MjData,
+    stance: WeldedStance | None,
+    b_tau: np.ndarray,
+    vertices: np.ndarray,
+    rows: np.ndarray,
 ) -> np.ndarray:
     if data.qvel.any():
         data.qvel[:] = 0.0
@@ -280,7 +306,7 @@ def _accel_at(
     # Gravity and springs enter because the ceiling is about which speeds are reachable, not about what the action
     # alone changes; the expression is affine in the action, so |.| is convex and its box max is at a vertex.
     drift = data.qfrc_passive - data.qfrc_bias
-    acc = a[actuated_dofs(model)] @ (b_tau @ vertices + drift[:, None])
+    acc = a[rows] @ (b_tau @ vertices + drift[:, None])
     return np.abs(acc).max(axis=1)
 
 
@@ -302,14 +328,19 @@ def joint_accel(model: MjModel, data: MjData, body: int | None) -> np.ndarray:
     """
     stance = None if body is None else WeldedStance(model, body)
     b_tau = actuation_matrix(model) * torque_limits(model)
-    return _accel_at(model, data, stance, b_tau, _ctrl_vertices(model))
+    return _accel_at(model, data, stance, b_tau, _ctrl_vertices(model), actuated_dofs(model))
 
 
 class _AccelPoint:
-    """``joint_accel`` of one mode, memoized per configuration so the per-dof searches share evaluations."""
+    """``joint_accel`` of one mode, memoized per configuration so the per-dof searches share evaluations.
 
-    def __init__(self, model: MjModel, body: int | None) -> None:
+    ``rows`` picks the dofs whose acceleration is returned: the actuated dofs by default, the pitch dof for
+    ``pitch_window``.
+    """
+
+    def __init__(self, model: MjModel, body: int | None, rows: np.ndarray | None = None) -> None:
         self._model = model
+        self._rows = actuated_dofs(model) if rows is None else rows
         self._data = MjData(model)
         self._stance = None if body is None else WeldedStance(model, body)
         self._b_tau = actuation_matrix(model) * torque_limits(model)
@@ -321,7 +352,9 @@ class _AccelPoint:
         hit = self._cache.get(key)
         if hit is None:
             set_configuration(self._model, self._data, q)
-            hit = self._cache[key] = _accel_at(self._model, self._data, self._stance, self._b_tau, self._vertices)
+            hit = self._cache[key] = _accel_at(
+                self._model, self._data, self._stance, self._b_tau, self._vertices, self._rows
+            )
         return hit
 
 
@@ -467,6 +500,121 @@ def joint_speed_limits(u: Any, spec: GridSpec = GridSpec()) -> dict[int, JointSp
             notes=notes,
         )
     return limits
+
+
+@dataclass(frozen=True)
+class PitchWindow:
+    """Cap on the torso pitch rate from the healthy pitch window of a terminating task.
+
+    While the episode runs, the torso pitch has stayed in ``(lo, hi)`` since reset, so a pitch rate built from rest
+    by an acceleration of at most ``alpha`` cannot exceed ``w_max = √(2·alpha·width)``.
+
+    Attributes:
+        dof: The root pitch dof (the planar root's hinge).
+        lo: Lower end of ``healthy_angle_range`` (rad).
+        hi: Upper end of ``healthy_angle_range`` (rad).
+        width: ``W = hi − lo`` (rad).
+        alpha: ``α_pitch``, the largest torso pitch acceleration over modes, configurations and ctrl vertices
+            (rad/s²).
+        w_max: ``√(2·alpha·width)`` (rad/s).
+        notes: Modes whose grid hit its cap unconverged but were accepted as not binding (empty if none).
+    """
+
+    dof: int
+    lo: float
+    hi: float
+    width: float
+    alpha: float
+    w_max: float
+    notes: str = ""
+
+
+def _pitch_dof(model: MjModel) -> int:
+    angular = np.setdiff1d(root_dofs(model), root_linear_dofs(model))
+    if len(angular) != 1:
+        raise ValueError("the pitch window needs a planar root with one hinge dof (stop and report)")
+    return int(angular[0])
+
+
+def pitch_window(u: Any, spec: GridSpec = GridSpec()) -> PitchWindow | None:
+    """Pitch-rate cap from the healthy pitch window, on tasks that terminate when the pitch leaves it.
+
+    Applies only when the env terminates when unhealthy and has a ``healthy_angle_range`` (Hopper, Walker2d).
+    ``α_pitch`` is the max over modes (each welded foot, then flight) of the torso pitch row of ``A`` applied to
+    ``B·diag(τmax)·a + qfrc_passive − qfrc_bias`` at zero velocity over the ctrl vertices, searched exactly like
+    ``joint_speed_limits``'s ``α`` (``_mode_search``, then ``combine_mode_maxima``). Joint-limit constraint forces
+    are left out, the same rigid-stop assumption as the joint ceilings.
+
+    Args:
+        u: Unwrapped MuJoCo env.
+        spec: Grid refinement schedule, applied to each grid separately.
+
+    Returns:
+        The ``PitchWindow``, or None if the task has no healthy pitch window.
+
+    Raises:
+        GridNotConvergedError: If a mode's grid reaches its cap without converging and ``combine_mode_maxima``
+            cannot rule it out as non-binding.
+        ValueError: If the window applies but the root is not planar.
+    """
+    angle_range = getattr(u, "_healthy_angle_range", None)
+    if not getattr(u, "_terminate_when_unhealthy", False) or angle_range is None:
+        return None
+    model = u.model
+    dof = _pitch_dof(model)
+    rows = np.array([dof])
+    legs = {int(d): _joint_range(model, int(d)) for d in leg_dofs(model)}
+    chains: dict[int, dict[int, tuple[float, float]]] = {
+        body: {int(d): legs[int(d)] for d in chain_dofs(model, body)} for body in stance_bodies(model)
+    }
+    modes: dict[str, float | GridNotConvergedError] = {}
+    for body, chain in chains.items():
+        point = _AccelPoint(model, body, rows)
+        outer = {d: r for d, r in legs.items() if d not in chain}
+        modes[f"foot {model.body(body).name or body}"] = _mode_value(
+            lambda q, p=point: float(p.accel(q)[0]), outer, chain, [chain], spec
+        )
+    flight = _AccelPoint(model, None, rows)
+    modes["flight"] = _mode_value(lambda q: float(flight.accel(q)[0]), legs, {}, list(chains.values()), spec)
+    alpha, mode_notes = combine_mode_maxima(modes)
+    lo, hi = (float(x) for x in angle_range)
+    width = hi - lo
+    return PitchWindow(
+        dof=dof, lo=lo, hi=hi, width=width, alpha=alpha, w_max=float(np.sqrt(2.0 * alpha * width)), notes=mode_notes
+    )
+
+
+def slab_box_max_norm(g: np.ndarray, c: np.ndarray, box: np.ndarray, w: float) -> float:
+    """Max of ``‖g·x‖`` over the box ``|x_j| ≤ box_j`` intersected with the slab ``|c·x| ≤ w``.
+
+    The norm is convex, so its max over the polytope is at a vertex. A vertex has ``n`` active constraints, and the
+    two slab planes are parallel, so it is either a box corner inside the slab or the point where a box edge (all
+    coordinates but one at a corner) crosses a slab plane ``c·x = ±w``.
+
+    Args:
+        g: Matrix of shape ``(m, n)``.
+        c: Slab normal of length ``n``.
+        box: Non-negative half-widths of length ``n``.
+        w: Non-negative slab half-width.
+
+    Returns:
+        The max norm.
+    """
+    n = len(box)
+    corners = np.array(list(itertools.product((-1.0, 1.0), repeat=n))) * box
+    # Relative slack so corners lying on a slab plane are not lost to rounding.
+    tol = 1e-12 * (w + float(np.abs(c) @ box))
+    candidates = [corners[np.abs(corners @ c) <= w + tol]]
+    for k in range(n):
+        if c[k] == 0.0:
+            continue
+        edges = corners[corners[:, k] > 0].copy()
+        rest = edges @ c - edges[:, k] * c[k]
+        for target in (w, -w):
+            edges[:, k] = (target - rest) / c[k]
+            candidates.append(edges[np.abs(edges[:, k]) <= box[k] * (1.0 + 1e-12)].copy())
+    points = np.concatenate(candidates)
+    return float(np.linalg.norm(points @ g.T, axis=1).max())
 
 
 _TOP_COMBOS = 3
@@ -623,11 +771,26 @@ _FORWARD_ASSUMPTIONS = (
 )
 
 
+_PITCH_WINDOW_ASSUMPTION = (
+    "pitch window: while the episode runs the torso pitch has stayed inside healthy_angle_range (width W) since "
+    "reset, and a pitch rate is built from rest (reset noise ignored), so |pitch rate| <= w_max = "
+    "sqrt(2*alpha_pitch*W); alpha_pitch is the largest |torso pitch acceleration| over the ctrl vertices at zero "
+    "velocity, gravity and springs included, joint-limit constraint forces left out (the rigid-stop assumption of "
+    "the joint ceilings), impacts excluded, a grid max over each welded foot and flight on the forward-rate domain; "
+    "with a foot welded the pitch rate is c*qdot (c the pitch row of the welded root map), so v_max is the vertex "
+    "max of ||G*qdot|| over the box |qdot_j| <= ceiling_j intersected with the slab |c*qdot| <= w_max, gridded over "
+    "the chain joints; the terminating step leaves the window and still pays forward reward, so range_max = v_max + "
+    "max|df|"
+)
+
+
 def forward_bound(u: Any, spec: GridSpec = GridSpec()) -> TermBound:
     """Bounds the forward-velocity term over welded stance feet and flight.
 
     ``v_max = max_feet max_grid Σ_j ‖G[:, j]‖ · q̇max_j`` gives the range ``(−v_max, v_max)``, gridded over each
-    foot's chain joints. ``max_abs_df`` is the max of ``forward_rate`` over modes (each foot welded, then
+    foot's chain joints. On tasks with a healthy pitch window (``pitch_window``), ``v_max`` is instead the max over
+    the same grid of ``slab_box_max_norm(G, c, q̇max, w_max)`` and the range is ``±(v_max + max_abs_df)``, since
+    the terminating step leaves the window and still pays forward reward. ``max_abs_df`` is the max of ``forward_rate`` over modes (each foot welded, then
     flight) and configurations: per foot, the chain joints on a converged grid and the other legs' joints on a
     3-point grid with top-3 refinement; in flight, every leg joint on a 3-point grid, the top 3 combinations
     refined over each leg's chain (``_mode_search``).
@@ -651,23 +814,31 @@ def forward_bound(u: Any, spec: GridSpec = GridSpec()) -> TermBound:
     }
     limits = joint_speed_limits(u, spec)
     ceilings = {d: lim.ceiling for d, lim in limits.items()}
-    v_max = df_max = 0.0
+    window = pitch_window(u, spec)
+    v_max = v_window = df_max = 0.0
     lines: list[str] = [
         f"dof {d}: terminal {lim.terminal:.6g}, accel {lim.accel:.6g}, travel {lim.travel:.6g}, reach {lim.reach:.6g}, "
         f"ceiling {lim.ceiling:.6g} ({lim.binding})" + (f"; {lim.notes}" if lim.notes else "")
         for d, lim in limits.items()
     ]
     for body, chain in chains.items():
-        point = _StancePoint(model, body, dt, ceilings)
+        point = _StancePoint(model, body, dt, ceilings, window)
         speed = grid_max(point.speed, chain, spec)
         outer = {d: r for d, r in legs.items() if d not in chain}
         rate = _mode_search(point.rate, outer, chain, [chain], spec)
         v_max = max(v_max, speed.value)
         df_max = max(df_max, rate.value)
+        windowed = ""
+        if window is not None:
+            slab = grid_max(point.windowed_speed, chain, spec)
+            v_window = max(v_window, slab.value)
+            windowed = (
+                f"; v_max with the pitch window {slab.value:.6g} at {slab.points} pts/joint, history {slab.history}"
+            )
         lines += [
             (
                 f"foot {model.body(body).name or body} (chain dofs {list(chain)}, non-chain dofs {list(outer)}): "
-                f"v_max {speed.value:.6g} at {speed.points} pts/joint, history {speed.history}; "
+                f"v_max {speed.value:.6g} at {speed.points} pts/joint, history {speed.history}{windowed}; "
                 f"max|df| {rate.value:.6g} ({rate.n_combos} non-chain combinations, top coarse "
                 f"{[round(c, 6) for c in rate.top_coarse]})"
             ),
@@ -682,12 +853,25 @@ def forward_bound(u: Any, spec: GridSpec = GridSpec()) -> TermBound:
         ),
         *_refinement_lines(flight),
     ]
-    assumptions = (*_FORWARD_ASSUMPTIONS, integrator_assumption(model))
+    assumptions: tuple[str, ...] = (*_FORWARD_ASSUMPTIONS, integrator_assumption(model))
+    range_max = v_max
+    if window is not None:
+        range_max = v_window + df_max
+        lines += [
+            (
+                f"pitch window W {window.width:.6g} rad (healthy_angle_range {window.lo:g}..{window.hi:g}, dof "
+                f"{window.dof}), alpha_pitch {window.alpha:.6g} rad/s^2, w_max {window.w_max:.6g} rad/s"
+                + (f"; {window.notes}" if window.notes else "")
+            ),
+            f"pitch window: v_max {v_window:.6g} against {v_max:.6g} without it",
+            f"range_max = v_max {v_window!r} + max|df| {df_max!r} (the terminating step still pays forward reward)",
+        ]
+        assumptions = (*assumptions, _PITCH_WINDOW_ASSUMPTION)
     notes = "\n".join([f"dt = {dt:g} s per env step.", *lines, "Assumptions:", *(f"- {a}" for a in assumptions)])
     return TermBound(
         component="forward",
-        range_min=-v_max,
-        range_max=v_max,
+        range_min=-range_max,
+        range_max=range_max,
         max_abs_df=df_max,
         range_labels=("assumption", "grid max"),
         df_labels=("assumption", "grid max"),

@@ -1,4 +1,6 @@
+import itertools
 import math
+import re
 
 import numpy as np
 import pytest
@@ -20,9 +22,18 @@ from darb.analytic.bounds import (
     integrator_assumption,
     joint_accel,
     joint_speed_limits,
+    pitch_window,
+    slab_box_max_norm,
 )
-from darb.analytic.model import UnboundedBoundError, joint_speed_ceilings, unwrapped
-from darb.analytic.stance import leg_dofs, set_configuration, stance_bodies
+from darb.analytic.model import UnboundedBoundError, joint_speed_ceilings, torque_limits, unwrapped
+from darb.analytic.stance import (
+    WeldedStance,
+    actuation_matrix,
+    inverse_mass,
+    leg_dofs,
+    set_configuration,
+    stance_bodies,
+)
 
 COARSE = GridSpec(start=3, cap=9, rel_tol=1.0)
 
@@ -387,3 +398,86 @@ def test_combine_mode_maxima_raises_when_unconverged_mode_may_bind(modes):
 
 def test_combine_mode_maxima_all_converged_has_no_notes():
     assert combine_mode_maxima({"foot a": 3.0, "flight": 5.0}) == (5.0, "")
+
+
+def _range_parts(notes: str) -> tuple[float, float]:
+    match = re.search(r"range_max = v_max (\S+) \+ max\|df\| (\S+)", notes)
+    assert match, notes
+    return float(match[1]), float(match[2])
+
+
+def test_pitch_window_tightens_hopper_range():
+    # Without termination the window does not apply, so the same model gives the travel-limited range.
+    windowed = forward_bound(unwrapped("Hopper-v5"), COARSE)
+    plain = forward_bound(unwrapped("Hopper-v5", terminate_when_unhealthy=False), COARSE)
+    assert "pitch window" not in plain.notes
+    assert windowed.range_max < plain.range_max and windowed.range_min == -windowed.range_max
+    v_window, df = _range_parts(windowed.notes)
+    assert df == windowed.max_abs_df and v_window > 0
+    assert windowed.range_max == pytest.approx(v_window + df, rel=1e-12)
+    for phrase in ("pitch window W", "alpha_pitch", "w_max", "joint-limit constraint forces left out"):
+        assert phrase in windowed.notes, phrase
+
+
+@pytest.mark.parametrize("env_id", ["HalfCheetah-v5", "Ant-v5"])
+def test_no_pitch_window_without_healthy_angle_range(env_id):
+    u = unwrapped(env_id)
+    assert pitch_window(u, COARSE) is None
+    assert "pitch window" not in forward_bound(u, COARSE).notes
+
+
+def test_pitch_window_hopper_values():
+    w = pitch_window(unwrapped("Hopper-v5"), COARSE)
+    assert w is not None
+    assert w.width == pytest.approx(0.4) and w.alpha > 0
+    assert w.w_max == pytest.approx(math.sqrt(2 * w.alpha * w.width))
+    assert pitch_window(unwrapped("Hopper-v5", terminate_when_unhealthy=False), COARSE) is None
+
+
+def test_pitch_accel_covers_sampled_configurations():
+    # Uniform leg configurations x every mode x ctrl vertices never exceed the gridded alpha_pitch by more than 1%.
+    u = unwrapped("Walker2d-v5")
+    w = pitch_window(u, COARSE)
+    assert w is not None
+    m, d = u.model, MjData(u.model)
+    rng = np.random.default_rng(0)
+    b_tau = actuation_matrix(m) * torque_limits(m)
+    corners = np.array(list(itertools.product((-1.0, 1.0), repeat=m.nu))).T
+    best = 0.0
+    for _ in range(60):
+        q = {int(dof): float(rng.uniform(*m.jnt_range[m.dof_jntid[dof]])) for dof in leg_dofs(m)}
+        set_configuration(m, d, q)
+        m_inv = inverse_mass(m, d)
+        drift = d.qfrc_passive - d.qfrc_bias
+        for a in [m_inv, *(WeldedStance(m, body).projected_inverse_mass(d, m_inv) for body in stance_bodies(m))]:
+            best = max(best, float(np.abs(a[2] @ (b_tau @ corners + drift[:, None])).max()))
+    assert best <= 1.01 * w.alpha
+
+
+def _sampled_slab_max(g, c, box, w, n=200_000, seed=0):
+    # Points of the slab: the first coordinates drawn from the box (half of them pushed onto its faces, where the
+    # max of a convex function lives), the last solved from a uniform c.x in [-w, w], kept if it is in the box.
+    rng = np.random.default_rng(seed)
+    q = rng.uniform(-1.0, 1.0, (n, len(box))) * box
+    q[: n // 2, :-1] = np.sign(q[: n // 2, :-1]) * box[:-1]
+    q[: n // 4, 0] = rng.uniform(-box[0], box[0], n // 4)
+    q[:, -1] = (rng.uniform(-w, w, n) - q[:, :-1] @ c[:-1]) / c[-1]
+    keep = np.abs(q[:, -1]) <= box[-1]
+    return float(np.linalg.norm(q[keep] @ g.T, axis=1).max())
+
+
+@pytest.mark.parametrize("w", [0.0, 0.3, 1.5, 3.0])
+def test_slab_box_max_norm_matches_sampling(w):
+    rng = np.random.default_rng(1)
+    g, c, box = rng.normal(size=(2, 3)), np.array([1.0, -1.0, 1.0]), np.array([1.0, 2.0, 0.5])
+    exact = slab_box_max_norm(g, c, box, w)
+    sampled = _sampled_slab_max(g, c, box, w)
+    assert exact >= sampled - 1e-9
+    assert exact <= sampled * 1.05 + 1e-9
+
+
+def test_slab_box_max_norm_without_slab_is_box_vertex_max():
+    g, box = np.array([[1.0, 2.0, -1.0], [0.5, 0.0, 3.0]]), np.array([1.0, 1.0, 2.0])
+    corners = np.array(list(itertools.product((-1.0, 1.0), repeat=3))) * box
+    expected = np.linalg.norm(corners @ g.T, axis=1).max()
+    assert slab_box_max_norm(g, np.ones(3), box, 1e9) == pytest.approx(expected)
