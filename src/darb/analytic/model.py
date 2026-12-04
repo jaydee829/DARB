@@ -7,7 +7,7 @@ from typing import Any
 
 import gymnasium as gym
 import numpy as np
-from mujoco import MjModel, mjtJoint, mjtTrn  # ty: ignore[missing-module-member]  # native stubs lack these
+from mujoco import MjModel, mjtJoint, mjtTrn, mju_rotVecQuat  # ty: ignore[missing-module-member]  # native stubs lack these
 
 _DOF_JOINTS = (int(mjtJoint.mjJNT_HINGE), int(mjtJoint.mjJNT_SLIDE))
 
@@ -66,8 +66,8 @@ class TerminalTorque:
         spring: ``stiffness·max(|lo − qpos_spring|, |hi − qpos_spring|)``, the largest joint-spring torque over the
             range (N·m); 0 for an unsprung joint.
         gravity: ``|g|·Σ_b mass_b·ρ_b`` over the bodies of the joint's subtree, ``ρ_b`` a path length from the
-            joint anchor to ``b``'s COM (N·m); it bounds the gravity torque in every configuration and root
-            orientation.
+            joint anchor through each descendant hinge's anchor to ``b``'s COM (N·m); it bounds the gravity torque
+            in every configuration and root orientation.
     """
 
     actuator: float
@@ -76,20 +76,43 @@ class TerminalTorque:
 
 
 def _subtree_levers(model: MjModel, joint: int) -> dict[int, float]:
-    """Path length from the joint anchor to each subtree body's COM, by the triangle inequality along the tree."""
-    body = int(model.jnt_bodyid[joint])
-    anchor = model.jnt_pos[joint]
-    # Distance from the anchor to each body's origin; the rigid offset inside the joint's own body is exact.
-    origin = {body: 0.0}
-    levers = {body: float(np.linalg.norm(model.body_ipos[body] - anchor))}
+    """Path length from the joint anchor to each subtree body's COM, by the triangle inequality along the tree.
+
+    The path runs anchor to anchor: a hinge anchor is fixed in both its parent's and its own body's frame, so each
+    hop (parent entry point to child anchor, child anchor to child COM) is a constant length whatever the joint
+    angles. A body without a joint is entered at its origin.
+
+    Raises:
+        ValueError: If a subtree body has more than one joint, or a descendant joint is not a hinge; the anchor
+            chain does not cover those.
+    """
+    root = int(model.jnt_bodyid[joint])
+    entry: dict[int, np.ndarray] = {}
+    reach: dict[int, float] = {}
+    levers: dict[int, float] = {}
     # Body ids increase down the tree, so each parent is visited before its children.
-    for b in range(body + 1, model.nbody):
+    for b in range(root, model.nbody):
         parent = int(model.body_parentid[b])
-        if parent not in origin:
+        if b != root and parent not in entry:
             continue
-        step = model.body_pos[b] - anchor if parent == body else model.body_pos[b]
-        origin[b] = origin[parent] + float(np.linalg.norm(step))
-        levers[b] = origin[b] + float(np.linalg.norm(model.body_ipos[b]))
+        njnt = int(model.body_jntnum[b])
+        if njnt > 1:
+            raise ValueError(f"body {b} in the subtree of joint {joint} has {njnt} joints; anchor chain not analysed")
+        if b == root:
+            entry[b] = model.jnt_pos[joint].copy()
+            reach[b] = 0.0
+        else:
+            if njnt == 1:
+                j = int(model.body_jntadr[b])
+                if int(model.jnt_type[j]) != int(mjtJoint.mjJNT_HINGE):
+                    raise ValueError(f"descendant joint {j} of joint {joint} is not a hinge; anchor chain not analysed")
+                entry[b] = model.jnt_pos[j].copy()
+            else:
+                entry[b] = np.zeros(3)
+            in_parent = np.zeros(3)
+            mju_rotVecQuat(in_parent, entry[b], model.body_quat[b])
+            reach[b] = reach[parent] + float(np.linalg.norm(model.body_pos[b] + in_parent - entry[parent]))
+        levers[b] = reach[b] + float(np.linalg.norm(model.body_ipos[b] - entry[b]))
     return levers
 
 
@@ -109,6 +132,8 @@ def terminal_torques(model: MjModel) -> dict[int, TerminalTorque]:
     Raises:
         UnboundedBoundError: If an actuated joint has a spring (stiffness > 0) but no range, so its spring torque
             is unbounded.
+        ValueError: If a body in an actuated joint's subtree has several joints, or a descendant joint is not a
+            hinge, so the gravity lever is not analysed.
     """
     g = float(np.linalg.norm(model.opt.gravity))
     parts: dict[int, TerminalTorque] = {}
