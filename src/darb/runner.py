@@ -117,7 +117,8 @@ def can_start(
     Args:
         now: Current local time.
         duration_s: Estimated job duration in seconds.
-        running_ends: Estimated end time of each running job. An overrunning job still counts at ``now``.
+        running_ends: Projected end of each running job (its start plus ``margin`` times its estimate). A job already
+            past its projected end is evidence the estimate was low, so it counts over the whole interval.
         schedule: The weekly schedule.
         jobs_override: Replaces any non-zero cap for this invocation.
         margin: Safety factor on the duration estimate.
@@ -126,8 +127,7 @@ def can_start(
     for t in [now, *schedule.boundaries(now, horizon)]:
         cap = schedule.cap(t)[0]
         effective = 0 if cap == 0 else (jobs_override or cap)
-        # At `now` every running job counts, even one past its estimate; later only those expected to outlast t.
-        running = len(running_ends) if t == now else sum(r > t for r in running_ends)
+        running = sum(r > t or r <= now for r in running_ends)
         if effective < running + 1:
             return False
     return True
@@ -205,6 +205,7 @@ def run_queue(
     clock: Callable[[], dt.datetime] = dt.datetime.now,
     launch: Callable[[Callable[..., Any], Job, bool, int], _Handle] | None = None,
     sleep: Callable[[float], None] = time.sleep,
+    margin: float = 1.25,
 ) -> list[Job]:
     """Runs jobs within the schedule; returns those that finished successfully in this call.
 
@@ -225,6 +226,7 @@ def run_queue(
         launch: ``launch(fn, job, low_priority, torch_threads)`` returning a handle with ``is_alive()`` and
             ``exitcode``; defaults to a spawned process.
         sleep: Wait function (injectable for tests).
+        margin: Safety factor on duration estimates; a started job's projected end is ``start + margin * est``.
     """
     launcher = launch or spawn_process
     pending: list[Job] = []
@@ -238,6 +240,7 @@ def run_queue(
 
     running: list[tuple[Job, _Handle, dt.datetime]] = []
     finished: list[Job] = []
+    waiting_for: str | None = None
     while True:
         for entry in [e for e in running if not e[1].is_alive()]:
             running.remove(entry)
@@ -251,18 +254,36 @@ def run_queue(
         if not running and (stopping or not pending):
             return finished
 
-        if not stopping:
+        if stopping:
+            reason = f"stop file {stop_file} present; waiting for {len(running)} running job(s)"
+        elif not pending:
+            reason = f"queue empty; waiting for {len(running)} running job(s)"
+        else:
             now = clock()
-            ends = [max(end, now) for _, _, end in running]
+            ends = [end for _, _, end in running]
+            started = None
             for job in pending:
-                if can_start(now, job.est_duration_s, ends, schedule, jobs_override):
-                    pending.remove(job)
-                    low = schedule.cap(now)[1]
-                    running.append(
-                        (job, launcher(fn, job, low, torch_threads), now + dt.timedelta(seconds=job.est_duration_s))
-                    )
+                if can_start(now, job.est_duration_s, ends, schedule, jobs_override, margin):
+                    started = job
                     break
+            if started is not None:
+                pending.remove(started)
+                low = schedule.cap(now)[1]
+                end = now + dt.timedelta(seconds=margin * started.est_duration_s)
+                running.append((started, launcher(fn, started, low, torch_threads), end))
+                log.info("started %s/%s/seed%d (projected end %s)", started.task, started.arm, started.seed, end)
+                waiting_for = None
+                continue
+            cap = schedule.cap(now)[0]
+            effective = 0 if cap == 0 else (jobs_override or cap)
+            if effective < len(running) + 1:
+                reason = f"concurrency cap {effective} reached ({len(running)} running)"
             else:
-                sleep(poll_s)
-            continue
+                reason = (
+                    f"{len(pending)} pending job(s) would not finish before a coming window lowers the cap "
+                    f"(shortest estimate {min(j.est_duration_s for j in pending):.0f} s, margin {margin})"
+                )
+        if reason != waiting_for:
+            log.info("waiting: %s", reason)
+            waiting_for = reason
         sleep(poll_s)

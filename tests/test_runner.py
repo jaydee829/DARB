@@ -180,3 +180,58 @@ def test_schedule_from_yaml(tmp_path: Path) -> None:
     )
     s = Schedule.from_yaml(p)
     assert s.default_jobs == 2 and s.windows[0].days == frozenset({4, 5}) and s.windows[0].low_priority
+
+
+def two_then_one() -> Schedule:
+    return Schedule([Window(ALL, T(11), T(23), 1)], default_jobs=2)
+
+
+def test_run_queue_projects_running_end_with_margin(tmp_path: Path) -> None:
+    # A (10 h) starts at 00:00. Its projected end is 12:30, not 10:00, so B (10 h) must not start at 01:00: at the
+    # 11:00 drop to one job, A may still be running inside its own margin.
+    a, b = make_job(tmp_path, 0, 10 * 3600, arm="a"), make_job(tmp_path, 1, 10 * 3600, arm="b")
+    clock, starts = FakeClock(), []
+    clock.t = at(MON, 0)
+
+    def launch(fn: Any, job: Job, low: bool, threads: int) -> FakeHandle:
+        starts.append((job.arm, clock.t))
+        return FakeHandle(clock, 11 * 3600)
+
+    run_queue(
+        [a, b], print, two_then_one(), tmp_path / "STOP", poll_s=3600, clock=clock, launch=launch, sleep=clock.sleep
+    )
+    assert starts[0] == ("a", at(MON, 0))
+    assert starts[1][1] >= at(MON, 11)
+
+
+def test_can_start_margin_example() -> None:
+    a_end = at(MON, 0) + dt.timedelta(hours=1.25 * 10)
+    assert not can_start(at(MON, 1), 10 * 3600, [a_end], two_then_one())
+    # Without the margin on A's end, B would have been admitted.
+    assert can_start(at(MON, 1), 10 * 3600, [at(MON, 10)], two_then_one())
+
+
+def test_overrunning_job_counts_over_whole_interval() -> None:
+    # Cap 2 now, 1 from 11:00. A was projected to end at 09:00 but is still running at 10:00: assume it outlasts 11:00.
+    now = at(MON, 10)
+    assert not can_start(now, 2 * 3600, [at(MON, 9)], two_then_one())
+    # A job that fits before 11:00 is fine: the cap is 2 until then.
+    assert can_start(now, 1800, [at(MON, 9)], two_then_one())
+
+
+def test_run_queue_logs_wait_reason_once_per_change(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    clock = FakeClock()
+
+    def launch(fn: Any, job: Job, low: bool, threads: int) -> FakeHandle:
+        return FakeHandle(clock, 50)
+
+    jobs = [make_job(tmp_path, s) for s in range(2)]
+    with caplog.at_level("INFO", logger="darb.runner"):
+        run_queue(
+            jobs, print, Schedule([], 1), tmp_path / "STOP", poll_s=1, clock=clock, launch=launch, sleep=clock.sleep
+        )
+    waits = [r.getMessage() for r in caplog.records if r.getMessage().startswith("waiting")]
+    assert waits == [
+        "waiting: concurrency cap 1 reached (1 running)",
+        "waiting: queue empty; waiting for 1 running job(s)",
+    ]
