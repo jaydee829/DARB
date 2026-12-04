@@ -860,3 +860,9 @@
   line: 329
   snippet: 'qvel = self.init_qvel + self.np_random.uniform('
   url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/walker2d_v5.py#L329
+- id: ant.xml.init_qpos_numeric
+  package: mujoco-xml
+  path: envs/mujoco/assets/ant.xml
+  line: 5
+  snippet: '<numeric data="0.0 0.0 0.55 1.0 0.0 0.0 0.0 0.0 1.0 0.0 -1.0 0.0 -1.0 0.0 1.0" name="init_qpos"/>'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/ant.xml#L5

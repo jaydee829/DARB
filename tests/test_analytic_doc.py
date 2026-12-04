@@ -187,6 +187,14 @@ def test_doc_pitch_window_matches_notes(row):
     assert want in table_rows(section), want
 
 
+def test_doc_states_limit_impedance_is_underdamped():
+    # The nominal solref ratio 1 is not the effective one: MuJoCo's limit impedance leaves Walker2d's and
+    # HalfCheetah's stops underdamped, so the doc must not present the stops as critically damped.
+    text = DOC.read_text()
+    assert "underdamped" in text
+    assert "ratio 1 (critically damped)" not in text
+
+
 def test_doc_does_not_call_the_joint_ceiling_conservative():
     # A review refuted that claim (MuJoCo's soft stops exceed the rigid-stop reach on Ant); keep it out.
     paragraphs = re.split(r"\n\s*\n|\n\s*[-\d]+\.? ", DOC.read_text())

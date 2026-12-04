@@ -124,11 +124,16 @@ model's integrator, and they are repeated in `analytic_bounds.csv`.
      constraint forces (contact, the weld, joint limits). The rollout check below tests this.
    - **Travel reach** (`assumption`). The reach is the speed a stroke from rest gains across the joint's travel
      `θ_j` (its XML `range` width) at its largest acceleration `α_j`. Its premises: a stroke starts at rest, at a
-     joint stop or at an interior reversal, covers at most the travel, and ends at a rigid stop. The joint
-     limits use MuJoCo's default `solref` damping ratio 1 (critically damped). MuJoCo's limits are soft, though:
-     a joint can press past its range and be pushed back out with speed. The rigid-stop reach does not model
-     that, and Ant violates it (below). Leaving damping out of the stroke raises the reach, but that does not
-     make the ceiling a bound once the premises fail.
+     joint stop or at an interior reversal, covers at most the travel, and ends at a rigid stop. MuJoCo's limits
+     are soft, though: a joint can press past its range and be pushed back out with speed. The rigid-stop reach
+     does not model that, and Ant violates it (below). Leaving damping out of the stroke raises the reach, but
+     that does not make the ceiling a bound once the premises fail.
+   - **Stops are not critically damped in effect.** The nominal `solref` damping ratio of the joint limits is 1.
+     MuJoCo's effective limit impedance `d_eff = I / (I + ρ·(1 − I))` (`ρ = invweight0 / A`) changes that: the
+     stops are underdamped on Walker2d (`ζ_eff` down to about 0.46) and HalfCheetah (about 0.62) (`prototype
+     check`, 2026-12-03, from the first, abandoned soft-stop attempt; see the spec's Revision section). So a stop
+     can return speed there too, not only on Ant. Walker2d's travel-bound dof 8 passes the rollout check by only
+     1.4% (rollout validation, below). HalfCheetah's ceilings are damping-bound, so its stops do not set them.
    - **α.** `α_j = max |(A · (B · diag(τ_max) · a + qfrc_passive − qfrc_bias))_j|` over modes (each welded foot
      and flight), configurations (the forward `max|Δf|` domain, assumption 6) and the ctrl-box vertices. Gravity
      and springs are included, because the ceiling is about which speeds are reachable, not what the action alone
@@ -150,6 +155,9 @@ model's integrator, and they are repeated in `analytic_bounds.csv`.
        [src:ant.xml.ankle3_joint] [src:ant.xml.ankle4_joint]. The reset noise is uniform ±0.1 rad
        [src:ant.reset_qpos] [src:ant.reset_noise_scale], so every episode starts at least 0.524 − 0.1 = 0.424
        rad past a stop (`closed form`). The soft stop expels the ankle at about 21 rad/s.
+     - This is a Gymnasium quirk. `ant.xml` declares `<numeric name="init_qpos">` with the ankles at ±1 rad,
+       inside their ranges [src:ant.xml.init_qpos_numeric]. Gymnasium ignores it: `mujoco_env.py` sets
+       `init_qpos` from `data.qpos`, which is `qpos0` [src:mujoco_env.init_qpos].
      - The reset transient is excluded from the ceiling (author ruling, 2026-12-04): no action causes it, and
        `k_c` measures how much the state changes due to control.
      - Steady state, after about 20 physics steps: ankles reach ≤ 15.18 rad/s against their 14.58 ceiling, and
@@ -265,9 +273,12 @@ model's integrator, and they are repeated in `analytic_bounds.csv`.
    - **α_pitch** (`assumption; grid max`) is the largest |torso pitch acceleration|, the pitch row of the same
      `A · (B · diag(τ_max) · a + qfrc_passive − qfrc_bias)` as the joint α, over the ctrl vertices, each welded
      foot and flight, on the forward-rate domain (assumption 6). Gravity and springs are in. It is taken at zero
-     velocity, so the velocity-product (Coriolis and centrifugal) terms are left out. Joint-limit constraint
-     forces are left out too: this is the rigid-stop assumption of the joint ceilings (assumption 2). Impacts
-     are excluded.
+     velocity, so the velocity-product (Coriolis and centrifugal) terms and the damping of the moving dofs are
+     left out. The damping also projects into the pitch through `A`. Its size is about `damping × ceiling`: about
+     34 N·m on Hopper (17% of the 200 N·m actuator) and about 13 N·m on Walker2d (13% of 100) (reviewer's
+     estimate, `prototype check`, 2026-12-04). The rollouts show about 2× margin on `w_max` (below). Joint-limit
+     constraint forces are left out too: this is the rigid-stop assumption of the joint ceilings (assumption 2).
+     Impacts are excluded.
    - **v_max with the window** (`grid max`). With a foot welded the pitch rate is `c · q̇`, where `c` is the pitch
      row of the welded root map. So `v_max` is the max over the chain grid of the vertex max of `‖G q̇‖` over the
      box `|q̇_j| ≤ q̇_max,j` cut by the slab `|c · q̇| ≤ w_max` (`slab_box_max_norm`). The norm is convex, so the
@@ -1003,3 +1014,4 @@ histories of the unconverged modes only. The terminal-torque parts are reproduce
 [src:walker2d.reset_qvel]: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/walker2d_v5.py#L329
 [src:walker2d.terminate_when_unhealthy]: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/walker2d_v5.py#L180
 [src:walker2d.terminated]: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/walker2d_v5.py#L292
+[src:ant.xml.init_qpos_numeric]: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/ant.xml#L5
