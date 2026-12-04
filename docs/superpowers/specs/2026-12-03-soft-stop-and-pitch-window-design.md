@@ -13,6 +13,44 @@ healthy pitch window (Hopper ±0.2 rad, Walker2d ±1.0 rad) caps it. A sampled c
 39.8 m/s (Hopper) and from 232 to 172 m/s (Walker2d). Both stay dynamics-derived. Author, 2026-12-03: "yes to
 both".
 
+## Revision (author rulings, 2026-12-04) — supersedes goal 1 and the fallback below
+
+Task 1 of the plan came back blocked (2026-12-03; the implementer report is summarized here):
+- Ant's `init_qpos` puts every ankle at 0°, outside its range (±[30°, 70°]), so each episode starts about 30°
+  past the stop. The 21 rad/s peaks are the expulsion after reset. After about 20 physics steps the ankle peak is
+  ≤ 15.18 rad/s against the rigid-stop ceiling 14.58 (about 4%).
+- The soft-stop model needs MuJoCo's effective impedance `d_eff = I/(I + ρ(1 − I))`, which makes Walker2d's and
+  HalfCheetah's stops underdamped, so the one-switch worst case is not proven there. The fallback condition is met.
+- HalfCheetah's terminal ceiling `gear·|ctrl|max/damping` is not a bound: rollout peaks 29.6–40.5 rad/s against
+  20–26.7. Spec 1 left the joint springs (stiffness 60–240) out of it (ADR-013).
+
+Rulings:
+1. **Joint ceilings use the rigid-stop reach** `√(2αθ)` (the fallback; Ant forward range 13.3 m/s), labelled
+   `assumption`. The doc states both known Ant violations and their sizes. The reset transient is excluded from
+   the ceiling: no action causes it, and `k_c` measures how much the state changes due to control (author).
+   The steady-state soft-stop excess (≤ 15.18 against 14.58) is stated as a known violation.
+2. **Terminal ceiling counts springs and gravity**, so it is a bound:
+   `terminal_j = (gear_j·|ctrl|max_j + spring_j + gravity_j) / damping_j`, where `spring_j = k_j·max(|lo − ref|,
+   |hi − ref|)` over the joint's range, and `gravity_j` is a configuration- and orientation-free closed-form bound
+   on the gravity torque about joint j (subtree mass × g × the longest kinematic lever to any subtree COM). Inertial
+   coupling and constraint forces stay out (stated, checked by the rollouts). A prototype (2026-12-04) put
+   HalfCheetah's ceilings at 40–68 rad/s, above every rollout peak, and its forward range near ±118 m/s.
+3. **Considered and not taken (prototype numbers, 2026-12-04):** integrating the acceleration along the stroke,
+   `v² ≤ 2∫α(q)dq`, with or without the joint's own damping, lowers HalfCheetah's ceilings by about 4% on one
+   joint, because the acceleration is mostly the motor on light limbs. Even ceilings equal to the measured peaks
+   give a forward range of ±73.3 m/s against roughly 10–15 m/s for trained agents. The looseness is gait-level
+   (every joint at its peak at once, best pose), which stays a non-goal.
+4. **Pitch window** stays, under the same rigid-stop assumption: `α_pitch` leaves out joint-limit constraint forces
+   (stated). It is used only if the rollout check (pitch rate ≤ `w_max` while healthy) passes; otherwise dropped.
+5. **Validation test:** every task must pass, except Ant's joint-speed check, which is `xfail(strict=True)` with
+   both known violations in its reason, so a future fix shows up.
+6. **Framing (author):** where the dynamics give a good gradient approximation, analytic DARB saves work; where
+   they are complex or hard to measure, that motivates online DARB (stage 2, spec 4). Every task gets the
+   analytic-vs-observed comparison of `k_c` and performance; the author expects HalfCheetah to be the one to
+   watch and the motivating example.
+
+No soft-stop module is built. Goal 1 below and the fallback section are kept as the record of the first attempt.
+
 ## Goals
 
 1. **Soft-stop ceiling.** Inside an active joint limit, MuJoCo's constraint gives the joint, in its own coordinate,
