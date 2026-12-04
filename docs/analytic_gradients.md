@@ -30,7 +30,7 @@ and checks that every row appears in its table. The joint-speed ceiling, termina
 come from the forward rows' `notes` in `analytic_bounds.csv` (6 significant figures there) and are checked the same
 way. The CSVs carry `.meta.json` provenance sidecars (git sha, config hash, package versions). Regenerate them with
 `uv run python studies/analytic_gradients/run.py all --config studies/analytic_gradients/config.yaml` (last run
-2026-12-04 at `129e684`).
+2026-12-04 at `d7b52aa`).
 
 Numbers outside the tables are either copies of a table value or carry one of these tags:
 
