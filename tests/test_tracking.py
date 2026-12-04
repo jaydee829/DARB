@@ -73,3 +73,9 @@ def test_mlflow_concurrent_processes(store):
     assert len(runs) == 2
     for r in runs:
         assert len(client.get_metric_history(r.info.run_id, "m")) == 200
+
+
+def test_sb3_logger_close_does_not_raise():
+    from darb.tracking import sb3_mlflow_logger
+
+    sb3_mlflow_logger().close()

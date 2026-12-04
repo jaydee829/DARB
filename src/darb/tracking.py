@@ -92,6 +92,9 @@ class MLflowOutputFormat(KVWriter):
         if metrics:
             _retry_when_locked(lambda: mlflow.log_metrics(metrics, step=step))
 
+    def close(self) -> None:
+        """No-op: the MLflow run belongs to the caller, not to the logger."""
+
 
 def sb3_mlflow_logger() -> Logger:
     """SB3 ``Logger`` that writes to MLflow only (no stdout, no files)."""
