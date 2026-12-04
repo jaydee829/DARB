@@ -1,0 +1,868 @@
+# Source lines cited by docs/analytic_gradients.md as [src:<id>]. Checked by tests/test_analytic_doc.py:
+# `snippet` must occur on line `line` of the installed file `path` (relative to the gymnasium package dir).
+# Installed Gymnasium 1.4.0; the MuJoCo XMLs ship inside Gymnasium (envs/mujoco/assets/).
+- id: mujoco_env.dt
+  package: gymnasium
+  path: envs/mujoco/mujoco_env.py
+  line: 191
+  snippet: 'return self.model.opt.timestep * self.frame_skip'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/mujoco_env.py#L191
+- id: hopper.frame_skip
+  package: gymnasium
+  path: envs/mujoco/hopper_v5.py
+  line: 166
+  snippet: 'frame_skip: int = 4'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/hopper_v5.py#L166
+- id: hopper.forward_weight
+  package: gymnasium
+  path: envs/mujoco/hopper_v5.py
+  line: 168
+  snippet: 'forward_reward_weight: float = 1.0'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/hopper_v5.py#L168
+- id: hopper.ctrl_weight
+  package: gymnasium
+  path: envs/mujoco/hopper_v5.py
+  line: 169
+  snippet: 'ctrl_cost_weight: float = 1e-3'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/hopper_v5.py#L169
+- id: hopper.control_cost
+  package: gymnasium
+  path: envs/mujoco/hopper_v5.py
+  line: 253
+  snippet: 'control_cost = self._ctrl_cost_weight * np.sum(np.square(action))'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/hopper_v5.py#L253
+- id: hopper.x_before
+  package: gymnasium
+  path: envs/mujoco/hopper_v5.py
+  line: 284
+  snippet: 'x_position_before = self.data.qpos[0]'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/hopper_v5.py#L284
+- id: hopper.x_velocity
+  package: gymnasium
+  path: envs/mujoco/hopper_v5.py
+  line: 287
+  snippet: 'x_velocity = (x_position_after - x_position_before) / self.dt'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/hopper_v5.py#L287
+- id: hopper.forward_reward
+  package: gymnasium
+  path: envs/mujoco/hopper_v5.py
+  line: 305
+  snippet: 'forward_reward = self._forward_reward_weight * x_velocity'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/hopper_v5.py#L305
+- id: hopper.xml.joint_default
+  package: mujoco-xml
+  path: envs/mujoco/assets/hopper.xml
+  line: 9
+  snippet: '<joint armature="1" damping="1" limited="true"/>'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/hopper.xml#L9
+- id: hopper.xml.motor_default
+  package: mujoco-xml
+  path: envs/mujoco/assets/hopper.xml
+  line: 11
+  snippet: '<motor ctrllimited="true" ctrlrange="-.4 .4"/>'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/hopper.xml#L11
+- id: hopper.xml.timestep
+  package: mujoco-xml
+  path: envs/mujoco/assets/hopper.xml
+  line: 13
+  snippet: '<option integrator="RK4" timestep="0.002"/>'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/hopper.xml#L13
+- id: hopper.xml.torso
+  package: mujoco-xml
+  path: envs/mujoco/assets/hopper.xml
+  line: 20
+  snippet: '<body name="torso" pos="0 0 1.25">'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/hopper.xml#L20
+- id: hopper.xml.rootx
+  package: mujoco-xml
+  path: envs/mujoco/assets/hopper.xml
+  line: 22
+  snippet: 'name="rootx"'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/hopper.xml#L22
+- id: hopper.xml.thigh_body
+  package: mujoco-xml
+  path: envs/mujoco/assets/hopper.xml
+  line: 26
+  snippet: '<body name="thigh" pos="0 0 -0.19999999999999996">'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/hopper.xml#L26
+- id: hopper.xml.thigh_joint
+  package: mujoco-xml
+  path: envs/mujoco/assets/hopper.xml
+  line: 27
+  snippet: 'name="thigh_joint" pos="0 0 0" range="-150 0"'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/hopper.xml#L27
+- id: hopper.xml.leg_body
+  package: mujoco-xml
+  path: envs/mujoco/assets/hopper.xml
+  line: 29
+  snippet: '<body name="leg" pos="0 0 -0.70000000000000007">'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/hopper.xml#L29
+- id: hopper.xml.leg_joint
+  package: mujoco-xml
+  path: envs/mujoco/assets/hopper.xml
+  line: 30
+  snippet: 'name="leg_joint" pos="0 0 0.25" range="-150 0"'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/hopper.xml#L30
+- id: hopper.xml.foot_body
+  package: mujoco-xml
+  path: envs/mujoco/assets/hopper.xml
+  line: 32
+  snippet: '<body name="foot" pos="0.13 0 -0.35">'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/hopper.xml#L32
+- id: hopper.xml.foot_joint
+  package: mujoco-xml
+  path: envs/mujoco/assets/hopper.xml
+  line: 33
+  snippet: 'name="foot_joint" pos="-0.13 0 0.1" range="-45 45"'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/hopper.xml#L33
+- id: hopper.xml.motor_thigh
+  package: mujoco-xml
+  path: envs/mujoco/assets/hopper.xml
+  line: 41
+  snippet: 'ctrlrange="-1.0 1.0" gear="200.0" joint="thigh_joint"'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/hopper.xml#L41
+- id: hopper.xml.motor_leg
+  package: mujoco-xml
+  path: envs/mujoco/assets/hopper.xml
+  line: 42
+  snippet: 'ctrlrange="-1.0 1.0" gear="200.0" joint="leg_joint"'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/hopper.xml#L42
+- id: hopper.xml.motor_foot
+  package: mujoco-xml
+  path: envs/mujoco/assets/hopper.xml
+  line: 43
+  snippet: 'ctrlrange="-1.0 1.0" gear="200.0" joint="foot_joint"'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/hopper.xml#L43
+- id: walker2d.frame_skip
+  package: gymnasium
+  path: envs/mujoco/walker2d_v5.py
+  line: 175
+  snippet: 'frame_skip: int = 4'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/walker2d_v5.py#L175
+- id: walker2d.forward_weight
+  package: gymnasium
+  path: envs/mujoco/walker2d_v5.py
+  line: 177
+  snippet: 'forward_reward_weight: float = 1.0'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/walker2d_v5.py#L177
+- id: walker2d.ctrl_weight
+  package: gymnasium
+  path: envs/mujoco/walker2d_v5.py
+  line: 178
+  snippet: 'ctrl_cost_weight: float = 1e-3'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/walker2d_v5.py#L178
+- id: walker2d.control_cost
+  package: gymnasium
+  path: envs/mujoco/walker2d_v5.py
+  line: 258
+  snippet: 'control_cost = self._ctrl_cost_weight * np.sum(np.square(action))'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/walker2d_v5.py#L258
+- id: walker2d.x_before
+  package: gymnasium
+  path: envs/mujoco/walker2d_v5.py
+  line: 285
+  snippet: 'x_position_before = self.data.qpos[0]'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/walker2d_v5.py#L285
+- id: walker2d.x_velocity
+  package: gymnasium
+  path: envs/mujoco/walker2d_v5.py
+  line: 288
+  snippet: 'x_velocity = (x_position_after - x_position_before) / self.dt'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/walker2d_v5.py#L288
+- id: walker2d.forward_reward
+  package: gymnasium
+  path: envs/mujoco/walker2d_v5.py
+  line: 306
+  snippet: 'forward_reward = self._forward_reward_weight * x_velocity'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/walker2d_v5.py#L306
+- id: walker2d.xml.joint_default
+  package: mujoco-xml
+  path: envs/mujoco/assets/walker2d_v5.xml
+  line: 10
+  snippet: '<joint armature="0.01" damping=".1" limited="true"/>'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/walker2d_v5.xml#L10
+- id: walker2d.xml.timestep
+  package: mujoco-xml
+  path: envs/mujoco/assets/walker2d_v5.xml
+  line: 13
+  snippet: '<option integrator="RK4" timestep="0.002"/>'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/walker2d_v5.xml#L13
+- id: walker2d.xml.thigh_body
+  package: mujoco-xml
+  path: envs/mujoco/assets/walker2d_v5.xml
+  line: 23
+  snippet: '<body name="thigh" pos="0 0 -0.19999999999999996">'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/walker2d_v5.xml#L23
+- id: walker2d.xml.thigh_joint
+  package: mujoco-xml
+  path: envs/mujoco/assets/walker2d_v5.xml
+  line: 24
+  snippet: 'name="thigh_joint" pos="0 0 0" range="-150 0"'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/walker2d_v5.xml#L24
+- id: walker2d.xml.leg_body
+  package: mujoco-xml
+  path: envs/mujoco/assets/walker2d_v5.xml
+  line: 26
+  snippet: '<body name="leg" pos="0 0 -0.70000000000000007">'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/walker2d_v5.xml#L26
+- id: walker2d.xml.leg_joint
+  package: mujoco-xml
+  path: envs/mujoco/assets/walker2d_v5.xml
+  line: 27
+  snippet: 'name="leg_joint" pos="0 0 0.25" range="-150 0"'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/walker2d_v5.xml#L27
+- id: walker2d.xml.foot_body
+  package: mujoco-xml
+  path: envs/mujoco/assets/walker2d_v5.xml
+  line: 29
+  snippet: '<body name="foot" pos="0.20000000000000001 0 -0.34999999999999998">'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/walker2d_v5.xml#L29
+- id: walker2d.xml.foot_joint
+  package: mujoco-xml
+  path: envs/mujoco/assets/walker2d_v5.xml
+  line: 30
+  snippet: 'name="foot_joint" pos="-0.20000000000000001 0 0.10000000000000001" range="-45 45"'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/walker2d_v5.xml#L30
+- id: walker2d.xml.thigh_left_body
+  package: mujoco-xml
+  path: envs/mujoco/assets/walker2d_v5.xml
+  line: 36
+  snippet: '<body name="thigh_left" pos="0 0 -0.19999999999999996">'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/walker2d_v5.xml#L36
+- id: walker2d.xml.leg_left_body
+  package: mujoco-xml
+  path: envs/mujoco/assets/walker2d_v5.xml
+  line: 39
+  snippet: '<body name="leg_left" pos="0 0 -0.70000000000000007">'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/walker2d_v5.xml#L39
+- id: walker2d.xml.leg_left_joint
+  package: mujoco-xml
+  path: envs/mujoco/assets/walker2d_v5.xml
+  line: 40
+  snippet: 'name="leg_left_joint" pos="0 0 0.25"'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/walker2d_v5.xml#L40
+- id: walker2d.xml.foot_left_body
+  package: mujoco-xml
+  path: envs/mujoco/assets/walker2d_v5.xml
+  line: 42
+  snippet: '<body name="foot_left" pos="0.20000000000000001 0 -0.34999999999999998">'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/walker2d_v5.xml#L42
+- id: walker2d.xml.foot_left_joint
+  package: mujoco-xml
+  path: envs/mujoco/assets/walker2d_v5.xml
+  line: 43
+  snippet: 'name="foot_left_joint" pos="-0.20000000000000001 0 0.10000000000000001"'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/walker2d_v5.xml#L43
+- id: walker2d.xml.motor_thigh
+  package: mujoco-xml
+  path: envs/mujoco/assets/walker2d_v5.xml
+  line: 52
+  snippet: 'ctrlrange="-1.0 1.0" gear="100" joint="thigh_joint"'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/walker2d_v5.xml#L52
+- id: walker2d.xml.motor_leg
+  package: mujoco-xml
+  path: envs/mujoco/assets/walker2d_v5.xml
+  line: 53
+  snippet: 'ctrlrange="-1.0 1.0" gear="100" joint="leg_joint"'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/walker2d_v5.xml#L53
+- id: walker2d.xml.motor_foot
+  package: mujoco-xml
+  path: envs/mujoco/assets/walker2d_v5.xml
+  line: 54
+  snippet: 'ctrlrange="-1.0 1.0" gear="100" joint="foot_joint"'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/walker2d_v5.xml#L54
+- id: walker2d.xml.motor_thigh_left
+  package: mujoco-xml
+  path: envs/mujoco/assets/walker2d_v5.xml
+  line: 55
+  snippet: 'ctrlrange="-1.0 1.0" gear="100" joint="thigh_left_joint"'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/walker2d_v5.xml#L55
+- id: walker2d.xml.motor_leg_left
+  package: mujoco-xml
+  path: envs/mujoco/assets/walker2d_v5.xml
+  line: 56
+  snippet: 'ctrlrange="-1.0 1.0" gear="100" joint="leg_left_joint"'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/walker2d_v5.xml#L56
+- id: walker2d.xml.motor_foot_left
+  package: mujoco-xml
+  path: envs/mujoco/assets/walker2d_v5.xml
+  line: 57
+  snippet: 'ctrlrange="-1.0 1.0" gear="100" joint="foot_left_joint"'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/walker2d_v5.xml#L57
+- id: half_cheetah.frame_skip
+  package: gymnasium
+  path: envs/mujoco/half_cheetah_v5.py
+  line: 156
+  snippet: 'frame_skip: int = 5'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/half_cheetah_v5.py#L156
+- id: half_cheetah.forward_weight
+  package: gymnasium
+  path: envs/mujoco/half_cheetah_v5.py
+  line: 158
+  snippet: 'forward_reward_weight: float = 1.0'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/half_cheetah_v5.py#L158
+- id: half_cheetah.ctrl_weight
+  package: gymnasium
+  path: envs/mujoco/half_cheetah_v5.py
+  line: 159
+  snippet: 'ctrl_cost_weight: float = 0.1'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/half_cheetah_v5.py#L159
+- id: half_cheetah.control_cost
+  package: gymnasium
+  path: envs/mujoco/half_cheetah_v5.py
+  line: 221
+  snippet: 'control_cost = self._ctrl_cost_weight * np.sum(np.square(action))'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/half_cheetah_v5.py#L221
+- id: half_cheetah.x_before
+  package: gymnasium
+  path: envs/mujoco/half_cheetah_v5.py
+  line: 225
+  snippet: 'x_position_before = self.data.qpos[0]'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/half_cheetah_v5.py#L225
+- id: half_cheetah.x_velocity
+  package: gymnasium
+  path: envs/mujoco/half_cheetah_v5.py
+  line: 228
+  snippet: 'x_velocity = (x_position_after - x_position_before) / self.dt'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/half_cheetah_v5.py#L228
+- id: half_cheetah.forward_reward
+  package: gymnasium
+  path: envs/mujoco/half_cheetah_v5.py
+  line: 240
+  snippet: 'forward_reward = self._forward_reward_weight * x_velocity'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/half_cheetah_v5.py#L240
+- id: half_cheetah.xml.joint_default
+  package: mujoco-xml
+  path: envs/mujoco/assets/half_cheetah.xml
+  line: 38
+  snippet: '<joint armature=".1" damping=".01" limited="true"'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/half_cheetah.xml#L38
+- id: half_cheetah.xml.stiffness_default
+  package: mujoco-xml
+  path: envs/mujoco/assets/half_cheetah.xml
+  line: 38
+  snippet: 'stiffness="8"/>'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/half_cheetah.xml#L38
+- id: half_cheetah.xml.motor_default
+  package: mujoco-xml
+  path: envs/mujoco/assets/half_cheetah.xml
+  line: 40
+  snippet: '<motor ctrllimited="true" ctrlrange="-1 1"/>'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/half_cheetah.xml#L40
+- id: half_cheetah.xml.timestep
+  package: mujoco-xml
+  path: envs/mujoco/assets/half_cheetah.xml
+  line: 43
+  snippet: '<option gravity="0 0 -9.81" timestep="0.01"/>'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/half_cheetah.xml#L43
+- id: half_cheetah.xml.torso
+  package: mujoco-xml
+  path: envs/mujoco/assets/half_cheetah.xml
+  line: 54
+  snippet: '<body name="torso" pos="0 0 .7">'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/half_cheetah.xml#L54
+- id: half_cheetah.xml.rootx
+  package: mujoco-xml
+  path: envs/mujoco/assets/half_cheetah.xml
+  line: 56
+  snippet: 'name="rootx"'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/half_cheetah.xml#L56
+- id: half_cheetah.xml.bthigh_body
+  package: mujoco-xml
+  path: envs/mujoco/assets/half_cheetah.xml
+  line: 62
+  snippet: '<body name="bthigh" pos="-.5 0 0">'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/half_cheetah.xml#L62
+- id: half_cheetah.xml.bshin_body
+  package: mujoco-xml
+  path: envs/mujoco/assets/half_cheetah.xml
+  line: 65
+  snippet: '<body name="bshin" pos=".16 0 -.25">'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/half_cheetah.xml#L65
+- id: half_cheetah.xml.bfoot_body
+  package: mujoco-xml
+  path: envs/mujoco/assets/half_cheetah.xml
+  line: 68
+  snippet: '<body name="bfoot" pos="-.28 0 -.14">'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/half_cheetah.xml#L68
+- id: half_cheetah.xml.fthigh_body
+  package: mujoco-xml
+  path: envs/mujoco/assets/half_cheetah.xml
+  line: 74
+  snippet: '<body name="fthigh" pos=".5 0 0">'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/half_cheetah.xml#L74
+- id: half_cheetah.xml.fshin_body
+  package: mujoco-xml
+  path: envs/mujoco/assets/half_cheetah.xml
+  line: 77
+  snippet: '<body name="fshin" pos="-.14 0 -.24">'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/half_cheetah.xml#L77
+- id: half_cheetah.xml.ffoot_body
+  package: mujoco-xml
+  path: envs/mujoco/assets/half_cheetah.xml
+  line: 80
+  snippet: '<body name="ffoot" pos=".13 0 -.18">'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/half_cheetah.xml#L80
+- id: walker2d.xml.torso
+  package: mujoco-xml
+  path: envs/mujoco/assets/walker2d_v5.xml
+  line: 17
+  snippet: '<body name="torso" pos="0 0 1.25">'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/walker2d_v5.xml#L17
+- id: walker2d.xml.rootx
+  package: mujoco-xml
+  path: envs/mujoco/assets/walker2d_v5.xml
+  line: 19
+  snippet: 'name="rootx"'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/walker2d_v5.xml#L19
+- id: walker2d.xml.thigh_left_joint
+  package: mujoco-xml
+  path: envs/mujoco/assets/walker2d_v5.xml
+  line: 37
+  snippet: 'name="thigh_left_joint" pos="0 0 0"'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/walker2d_v5.xml#L37
+- id: half_cheetah.xml.bthigh_joint
+  package: mujoco-xml
+  path: envs/mujoco/assets/half_cheetah.xml
+  line: 63
+  snippet: 'damping="6" name="bthigh" pos="0 0 0" range="-.52 1.05" stiffness="240"'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/half_cheetah.xml#L63
+- id: half_cheetah.xml.bshin_joint
+  package: mujoco-xml
+  path: envs/mujoco/assets/half_cheetah.xml
+  line: 66
+  snippet: 'damping="4.5" name="bshin" pos="0 0 0" range="-.785 .785" stiffness="180"'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/half_cheetah.xml#L66
+- id: half_cheetah.xml.bfoot_joint
+  package: mujoco-xml
+  path: envs/mujoco/assets/half_cheetah.xml
+  line: 69
+  snippet: 'damping="3" name="bfoot" pos="0 0 0" range="-.4 .785" stiffness="120"'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/half_cheetah.xml#L69
+- id: half_cheetah.xml.fthigh_joint
+  package: mujoco-xml
+  path: envs/mujoco/assets/half_cheetah.xml
+  line: 75
+  snippet: 'damping="4.5" name="fthigh" pos="0 0 0" range="-1 .7" stiffness="180"'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/half_cheetah.xml#L75
+- id: half_cheetah.xml.fshin_joint
+  package: mujoco-xml
+  path: envs/mujoco/assets/half_cheetah.xml
+  line: 78
+  snippet: 'damping="3" name="fshin" pos="0 0 0" range="-1.2 .87" stiffness="120"'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/half_cheetah.xml#L78
+- id: half_cheetah.xml.ffoot_joint
+  package: mujoco-xml
+  path: envs/mujoco/assets/half_cheetah.xml
+  line: 81
+  snippet: 'damping="1.5" name="ffoot" pos="0 0 0" range="-.5 .5" stiffness="60"'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/half_cheetah.xml#L81
+- id: half_cheetah.xml.motor_bthigh
+  package: mujoco-xml
+  path: envs/mujoco/assets/half_cheetah.xml
+  line: 89
+  snippet: '<motor gear="120" joint="bthigh" name="bthigh"/>'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/half_cheetah.xml#L89
+- id: half_cheetah.xml.motor_bshin
+  package: mujoco-xml
+  path: envs/mujoco/assets/half_cheetah.xml
+  line: 90
+  snippet: '<motor gear="90" joint="bshin" name="bshin"/>'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/half_cheetah.xml#L90
+- id: half_cheetah.xml.motor_bfoot
+  package: mujoco-xml
+  path: envs/mujoco/assets/half_cheetah.xml
+  line: 91
+  snippet: '<motor gear="60" joint="bfoot" name="bfoot"/>'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/half_cheetah.xml#L91
+- id: half_cheetah.xml.motor_fthigh
+  package: mujoco-xml
+  path: envs/mujoco/assets/half_cheetah.xml
+  line: 92
+  snippet: '<motor gear="120" joint="fthigh" name="fthigh"/>'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/half_cheetah.xml#L92
+- id: half_cheetah.xml.motor_fshin
+  package: mujoco-xml
+  path: envs/mujoco/assets/half_cheetah.xml
+  line: 93
+  snippet: '<motor gear="60" joint="fshin" name="fshin"/>'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/half_cheetah.xml#L93
+- id: half_cheetah.xml.motor_ffoot
+  package: mujoco-xml
+  path: envs/mujoco/assets/half_cheetah.xml
+  line: 94
+  snippet: '<motor gear="30" joint="ffoot" name="ffoot"/>'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/half_cheetah.xml#L94
+- id: ant.frame_skip
+  package: gymnasium
+  path: envs/mujoco/ant_v5.py
+  line: 231
+  snippet: 'frame_skip: int = 5'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/ant_v5.py#L231
+- id: ant.forward_weight
+  package: gymnasium
+  path: envs/mujoco/ant_v5.py
+  line: 233
+  snippet: 'forward_reward_weight: float = 1,'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/ant_v5.py#L233
+- id: ant.ctrl_weight
+  package: gymnasium
+  path: envs/mujoco/ant_v5.py
+  line: 234
+  snippet: 'ctrl_cost_weight: float = 0.5'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/ant_v5.py#L234
+- id: ant.contact_weight
+  package: gymnasium
+  path: envs/mujoco/ant_v5.py
+  line: 235
+  snippet: 'contact_cost_weight: float = 5e-4'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/ant_v5.py#L235
+- id: ant.main_body
+  package: gymnasium
+  path: envs/mujoco/ant_v5.py
+  line: 237
+  snippet: 'main_body: int | str = 1'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/ant_v5.py#L237
+- id: ant.contact_force_range
+  package: gymnasium
+  path: envs/mujoco/ant_v5.py
+  line: 240
+  snippet: 'contact_force_range: tuple[float, float] = (-1.0, 1.0)'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/ant_v5.py#L240
+- id: ant.control_cost
+  package: gymnasium
+  path: envs/mujoco/ant_v5.py
+  line: 324
+  snippet: 'control_cost = self._ctrl_cost_weight * np.sum(np.square(action))'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/ant_v5.py#L324
+- id: ant.contact_forces
+  package: gymnasium
+  path: envs/mujoco/ant_v5.py
+  line: 329
+  snippet: 'raw_contact_forces = self.data.cfrc_ext'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/ant_v5.py#L329
+- id: ant.contact_clip
+  package: gymnasium
+  path: envs/mujoco/ant_v5.py
+  line: 331
+  snippet: 'contact_forces = np.clip(raw_contact_forces, min_value, max_value)'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/ant_v5.py#L331
+- id: ant.contact_cost
+  package: gymnasium
+  path: envs/mujoco/ant_v5.py
+  line: 336
+  snippet: 'contact_cost = self._contact_cost_weight * np.sum('
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/ant_v5.py#L336
+- id: ant.contact_square
+  package: gymnasium
+  path: envs/mujoco/ant_v5.py
+  line: 337
+  snippet: 'np.square(self.contact_forces)'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/ant_v5.py#L337
+- id: ant.world_cfrc_zero
+  package: gymnasium
+  path: envs/mujoco/ant_v5.py
+  line: 204
+  snippet: 'Excluded the `cfrc_ext` of `worldbody` from the observation space, as it was always 0'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/ant_v5.py#L204
+- id: ant.xy_before
+  package: gymnasium
+  path: envs/mujoco/ant_v5.py
+  line: 349
+  snippet: 'xy_position_before = self.data.body(self._main_body).xpos[:2].copy()'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/ant_v5.py#L349
+- id: ant.xy_velocity
+  package: gymnasium
+  path: envs/mujoco/ant_v5.py
+  line: 353
+  snippet: 'xy_velocity = (xy_position_after - xy_position_before) / self.dt'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/ant_v5.py#L353
+- id: ant.x_velocity
+  package: gymnasium
+  path: envs/mujoco/ant_v5.py
+  line: 354
+  snippet: 'x_velocity, y_velocity = xy_velocity'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/ant_v5.py#L354
+- id: ant.forward_reward
+  package: gymnasium
+  path: envs/mujoco/ant_v5.py
+  line: 374
+  snippet: 'forward_reward = x_velocity * self._forward_reward_weight'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/ant_v5.py#L374
+- id: ant.xml.timestep
+  package: mujoco-xml
+  path: envs/mujoco/assets/ant.xml
+  line: 3
+  snippet: '<option integrator="RK4" timestep="0.01"/>'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/ant.xml#L3
+- id: ant.xml.joint_default
+  package: mujoco-xml
+  path: envs/mujoco/assets/ant.xml
+  line: 8
+  snippet: '<joint armature="1" damping="1" limited="true"/>'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/ant.xml#L8
+- id: ant.xml.torso
+  package: mujoco-xml
+  path: envs/mujoco/assets/ant.xml
+  line: 21
+  snippet: '<body name="torso" pos="0 0 0.75">'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/ant.xml#L21
+- id: ant.xml.root
+  package: mujoco-xml
+  path: envs/mujoco/assets/ant.xml
+  line: 24
+  snippet: 'name="root" pos="0 0 0" type="free"'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/ant.xml#L24
+- id: ant.xml.leg1_body
+  package: mujoco-xml
+  path: envs/mujoco/assets/ant.xml
+  line: 25
+  snippet: '<body name="front_left_leg" pos="0 0 0">'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/ant.xml#L25
+- id: ant.xml.aux1_body
+  package: mujoco-xml
+  path: envs/mujoco/assets/ant.xml
+  line: 27
+  snippet: '<body name="aux_1" pos="0.2 0.2 0">'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/ant.xml#L27
+- id: ant.xml.hip1_joint
+  package: mujoco-xml
+  path: envs/mujoco/assets/ant.xml
+  line: 28
+  snippet: '<joint axis="0 0 1" name="hip_1" pos="0.0 0.0 0.0" range="-30 30"'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/ant.xml#L28
+- id: ant.xml.foot1_body
+  package: mujoco-xml
+  path: envs/mujoco/assets/ant.xml
+  line: 30
+  snippet: '<body pos="0.2 0.2 0">'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/ant.xml#L30
+- id: ant.xml.ankle1_joint
+  package: mujoco-xml
+  path: envs/mujoco/assets/ant.xml
+  line: 31
+  snippet: '<joint axis="-1 1 0" name="ankle_1" pos="0.0 0.0 0.0" range="30 70"'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/ant.xml#L31
+- id: ant.xml.leg2_body
+  package: mujoco-xml
+  path: envs/mujoco/assets/ant.xml
+  line: 36
+  snippet: '<body name="front_right_leg" pos="0 0 0">'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/ant.xml#L36
+- id: ant.xml.aux2_body
+  package: mujoco-xml
+  path: envs/mujoco/assets/ant.xml
+  line: 38
+  snippet: '<body name="aux_2" pos="-0.2 0.2 0">'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/ant.xml#L38
+- id: ant.xml.foot2_body
+  package: mujoco-xml
+  path: envs/mujoco/assets/ant.xml
+  line: 41
+  snippet: '<body pos="-0.2 0.2 0">'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/ant.xml#L41
+- id: ant.xml.leg3_body
+  package: mujoco-xml
+  path: envs/mujoco/assets/ant.xml
+  line: 47
+  snippet: '<body name="back_leg" pos="0 0 0">'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/ant.xml#L47
+- id: ant.xml.aux3_body
+  package: mujoco-xml
+  path: envs/mujoco/assets/ant.xml
+  line: 49
+  snippet: '<body name="aux_3" pos="-0.2 -0.2 0">'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/ant.xml#L49
+- id: ant.xml.foot3_body
+  package: mujoco-xml
+  path: envs/mujoco/assets/ant.xml
+  line: 52
+  snippet: '<body pos="-0.2 -0.2 0">'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/ant.xml#L52
+- id: ant.xml.leg4_body
+  package: mujoco-xml
+  path: envs/mujoco/assets/ant.xml
+  line: 58
+  snippet: '<body name="right_back_leg" pos="0 0 0">'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/ant.xml#L58
+- id: ant.xml.aux4_body
+  package: mujoco-xml
+  path: envs/mujoco/assets/ant.xml
+  line: 60
+  snippet: '<body name="aux_4" pos="0.2 -0.2 0">'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/ant.xml#L60
+- id: ant.xml.foot4_body
+  package: mujoco-xml
+  path: envs/mujoco/assets/ant.xml
+  line: 63
+  snippet: '<body pos="0.2 -0.2 0">'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/ant.xml#L63
+- id: ant.xml.motor_hip_4
+  package: mujoco-xml
+  path: envs/mujoco/assets/ant.xml
+  line: 72
+  snippet: 'ctrlrange="-1.0 1.0" joint="hip_4" gear="150"'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/ant.xml#L72
+- id: ant.xml.motor_ankle_4
+  package: mujoco-xml
+  path: envs/mujoco/assets/ant.xml
+  line: 73
+  snippet: 'ctrlrange="-1.0 1.0" joint="ankle_4" gear="150"'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/ant.xml#L73
+- id: ant.xml.motor_hip_1
+  package: mujoco-xml
+  path: envs/mujoco/assets/ant.xml
+  line: 74
+  snippet: 'ctrlrange="-1.0 1.0" joint="hip_1" gear="150"'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/ant.xml#L74
+- id: ant.xml.motor_ankle_1
+  package: mujoco-xml
+  path: envs/mujoco/assets/ant.xml
+  line: 75
+  snippet: 'ctrlrange="-1.0 1.0" joint="ankle_1" gear="150"'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/ant.xml#L75
+- id: ant.xml.motor_hip_2
+  package: mujoco-xml
+  path: envs/mujoco/assets/ant.xml
+  line: 76
+  snippet: 'ctrlrange="-1.0 1.0" joint="hip_2" gear="150"'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/ant.xml#L76
+- id: ant.xml.motor_ankle_2
+  package: mujoco-xml
+  path: envs/mujoco/assets/ant.xml
+  line: 77
+  snippet: 'ctrlrange="-1.0 1.0" joint="ankle_2" gear="150"'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/ant.xml#L77
+- id: ant.xml.motor_hip_3
+  package: mujoco-xml
+  path: envs/mujoco/assets/ant.xml
+  line: 78
+  snippet: 'ctrlrange="-1.0 1.0" joint="hip_3" gear="150"'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/ant.xml#L78
+- id: ant.xml.motor_ankle_3
+  package: mujoco-xml
+  path: envs/mujoco/assets/ant.xml
+  line: 79
+  snippet: 'ctrlrange="-1.0 1.0" joint="ankle_3" gear="150"'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/ant.xml#L79
+# Added 2026-12-04 (spring/gravity terminal, pitch window, Ant reset).
+- id: hopper.terminate_when_unhealthy
+  package: gymnasium
+  path: envs/mujoco/hopper_v5.py
+  line: 171
+  snippet: 'terminate_when_unhealthy: bool = True'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/hopper_v5.py#L171
+- id: hopper.healthy_angle_range
+  package: gymnasium
+  path: envs/mujoco/hopper_v5.py
+  line: 174
+  snippet: 'healthy_angle_range: tuple[float, float] = (-0.2, 0.2)'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/hopper_v5.py#L174
+- id: hopper.reset_noise_scale
+  package: gymnasium
+  path: envs/mujoco/hopper_v5.py
+  line: 175
+  snippet: 'reset_noise_scale: float = 5e-3'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/hopper_v5.py#L175
+- id: hopper.healthy_angle
+  package: gymnasium
+  path: envs/mujoco/hopper_v5.py
+  line: 267
+  snippet: 'healthy_angle = min_angle < angle < max_angle'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/hopper_v5.py#L267
+- id: hopper.terminated
+  package: gymnasium
+  path: envs/mujoco/hopper_v5.py
+  line: 291
+  snippet: 'terminated = (not self.is_healthy) and self._terminate_when_unhealthy'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/hopper_v5.py#L291
+- id: walker2d.terminate_when_unhealthy
+  package: gymnasium
+  path: envs/mujoco/walker2d_v5.py
+  line: 180
+  snippet: 'terminate_when_unhealthy: bool = True'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/walker2d_v5.py#L180
+- id: walker2d.healthy_angle_range
+  package: gymnasium
+  path: envs/mujoco/walker2d_v5.py
+  line: 182
+  snippet: 'healthy_angle_range: tuple[float, float] = (-1.0, 1.0)'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/walker2d_v5.py#L182
+- id: walker2d.reset_noise_scale
+  package: gymnasium
+  path: envs/mujoco/walker2d_v5.py
+  line: 183
+  snippet: 'reset_noise_scale: float = 5e-3'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/walker2d_v5.py#L183
+- id: walker2d.healthy_angle
+  package: gymnasium
+  path: envs/mujoco/walker2d_v5.py
+  line: 269
+  snippet: 'healthy_angle = min_angle < angle < max_angle'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/walker2d_v5.py#L269
+- id: walker2d.terminated
+  package: gymnasium
+  path: envs/mujoco/walker2d_v5.py
+  line: 292
+  snippet: 'terminated = (not self.is_healthy) and self._terminate_when_unhealthy'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/walker2d_v5.py#L292
+- id: half_cheetah.xml.gravity
+  package: mujoco-xml
+  path: envs/mujoco/assets/half_cheetah.xml
+  line: 43
+  snippet: 'gravity="0 0 -9.81"'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/half_cheetah.xml#L43
+- id: mujoco_env.init_qpos
+  package: gymnasium
+  path: envs/mujoco/mujoco_env.py
+  line: 81
+  snippet: 'self.init_qpos = self.data.qpos.ravel().copy()'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/mujoco_env.py#L81
+- id: ant.reset_noise_scale
+  package: gymnasium
+  path: envs/mujoco/ant_v5.py
+  line: 241
+  snippet: 'reset_noise_scale: float = 0.1'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/ant_v5.py#L241
+- id: ant.reset_qpos
+  package: gymnasium
+  path: envs/mujoco/ant_v5.py
+  line: 410
+  snippet: 'qpos = self.init_qpos + self.np_random.uniform('
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/ant_v5.py#L410
+- id: ant.xml.ankle2_joint
+  package: mujoco-xml
+  path: envs/mujoco/assets/ant.xml
+  line: 42
+  snippet: 'name="ankle_2" pos="0.0 0.0 0.0" range="-70 -30"'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/ant.xml#L42
+- id: ant.xml.ankle3_joint
+  package: mujoco-xml
+  path: envs/mujoco/assets/ant.xml
+  line: 53
+  snippet: 'name="ankle_3" pos="0.0 0.0 0.0" range="-70 -30"'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/ant.xml#L53
+- id: ant.xml.ankle4_joint
+  package: mujoco-xml
+  path: envs/mujoco/assets/ant.xml
+  line: 64
+  snippet: 'name="ankle_4" pos="0.0 0.0 0.0" range="30 70"'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/ant.xml#L64
+- id: hopper.reset_qvel
+  package: gymnasium
+  path: envs/mujoco/hopper_v5.py
+  line: 329
+  snippet: 'qvel = self.init_qvel + self.np_random.uniform('
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/hopper_v5.py#L329
+- id: walker2d.reset_qvel
+  package: gymnasium
+  path: envs/mujoco/walker2d_v5.py
+  line: 329
+  snippet: 'qvel = self.init_qvel + self.np_random.uniform('
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/walker2d_v5.py#L329
+- id: ant.xml.init_qpos_numeric
+  package: mujoco-xml
+  path: envs/mujoco/assets/ant.xml
+  line: 5
+  snippet: '<numeric data="0.0 0.0 0.55 1.0 0.0 0.0 0.0 0.0 1.0 0.0 -1.0 0.0 -1.0 0.0 1.0" name="init_qpos"/>'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/ant.xml#L5

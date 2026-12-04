@@ -1,0 +1,7 @@
+# Analytic-gradient study (stage 2, spec 1). Paths are relative to the repo root.
+tasks: [Hopper-v5, Walker2d-v5, HalfCheetah-v5, Ant-v5]
+grid: {start: 9, cap: 65, rel_tol: 0.01}
+tightness: {n_states: 2000, seed: 0}
+# Stage-1 probe values appear only in tightness.csv (ADR-010); they never feed the analytic arm.
+probe_stats: studies/env_selection/results/gradient_stats.csv
+results_dir: studies/analytic_gradients/results

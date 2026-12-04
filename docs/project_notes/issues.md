@@ -14,17 +14,35 @@ This file tracks work history and ticket references.
 
 <!-- Newest first. -->
 
+### 2026-12-02 - FUTURE: Ablation, K independent of k_gym
+- **Status**: Idea (not scheduled)
+- **Description**: Rerun the analytic and online DARB arms with a K that doesn't use the hand-tuned weights, e.g. the dissertation's max reward per type with each normalized term budgeted at 1. This changes the dense-vs-sparse balance, so it belongs with the sparse/dense direction (roadmap direction 5).
+- **URL**: ADR-014 in `docs/project_notes/decisions.md`
+
+### 2026-12-02 - STAGE2: Stage-2 structure agreed
+- **Status**: In progress (spec 1 done, PR #2 https://github.com/jaydee829/DARB/pull/2; spec 2 next)
+- **Description**: Four specs in order: (1) analytic derivations, (2) MLflow + analysis + runner breaks + passive tracker, (3) baseline runs, (4) online DARB. See ADR-008 to ADR-012.
+- **URL**: `docs/project_notes/decisions.md`
+
 ### 2026-12-02 - STAGE2-002: Adopt MLflow for training tracking
 - **Status**: Not started
 - **Description**: Log training runs, configs, metrics and provenance to MLflow; current `.meta.json`/`run.json` sidecars were designed to map onto a tracker.
 - **URL**: N/A
-- **Notes**: Needs its own spec (author request 2026-12-01/02).
+- **Notes**: Part of stage-2 spec 2 (ADR-008).
 
 ### 2026-12-02 - STAGE2-001: Human-verifiable analytic gradients for MuJoCo tasks
-- **Status**: Not started
+- **Status**: Completed (2026-12-02; follow-ons 2026-12-03/04), merged to main via PR #2 (2026-12-04): https://github.com/jaydee829/DARB/pull/2
 - **Description**: Derive max |ḟ_i| bounds for every MuJoCo component with sources tied to code lines (Gymnasium v5 env source, MuJoCo model XML), so reviewers can verify the dynamics; compare to empirical probes (`convergence.png`, `gradient_stats.csv`).
-- **URL**: N/A
-- **Notes**: Author request 2026-12-02.
+- **URL**: `docs/analytic_gradients.md` (citations checked against `docs/analytic_gradients_sources.yaml`), `studies/analytic_gradients/results/analytic_bounds.csv`, `studies/analytic_gradients/results/tightness.csv`, `docs/superpowers/specs/2026-12-02-analytic-gradients-design.md`
+- **Notes**: Stage-2 spec 1 (ADR-008); analytic bounds from dynamics, not probes (ADR-010). Code in `src/darb/analytic/`. k_c ordering of the bound matches numerical in all tasks; Ant probe swaps ctrl and contact.
+- **Final-review fix (2026-12-02)**: forward max|Δf| now covers the other legs' joints (3-point grid, top-3 refinement) and flight (A = M⁻¹); tightness.csv carries per-source K, k, raw weight. Walker2d forward max|Δf| 1.534 → 1.82, HalfCheetah 4.952 → 5.169, Ant 3.657 → 3.739. Still a finite-domain max: a 9000-point sample exceeds it by ≤0.17%.
+- **Follow-on (2026-12-03): travel-limited joint ceilings (ADR-016)**: ceiling min(terminal, √(2αθ)); forward ranges Hopper ±400 → ±58.03, Walker2d ±2000 → ±232, Ant ±127.3 → ±13.31, HalfCheetah unchanged. Tightness drops K, k; new `dense_swing.csv` (diagnostic). ADR-014 K rule under revisit. Design `docs/superpowers/specs/2026-12-03-joint-travel-ceiling-design.md`, plan `docs/superpowers/plans/2026-12-03-joint-travel-ceiling.md`.
+- **Follow-on 2 (2026-12-04): spring/gravity ceilings and pitch window (ADR-017)**: terminal = (actuator + spring + gravity)/damping; rigid-stop reach kept with stated Ant violations (reset transient excluded, steady state ≤ 15.18 vs 14.58); pitch window on Hopper/Walker2d. Forward ranges Hopper ±58.03 → ±40.46, Walker2d ±232 → ±174.1, HalfCheetah ±44.71 → ±120.6 (old terminal was not a bound), Ant unchanged. Slow rollout validation added (Ant joint check xfail strict). Design `docs/superpowers/specs/2026-12-03-soft-stop-and-pitch-window-design.md`, plan `docs/superpowers/plans/2026-12-03-soft-stop-and-pitch-window.md`.
+
+### 2026-12-04 - OPEN: Analytic-bounds items parked for the next regeneration
+- **Status**: Open
+- **Description**: `_PITCH_WINDOW_ASSUMPTION` (notes) should name the damping of the moving dofs, as the doc now does; the windowed forward range could take `min(v_max, v_window + max|Δf|)` (inert on Hopper/Walker2d today). Both change CSV notes or a formula, so they wait for the next regeneration.
+- **URL**: `src/darb/analytic/bounds.py`, `docs/analytic_gradients.md` (pitch window section), PR #2 final review (2026-12-04)
 
 ### 2026-12-02 - OPEN: Theory items for the author
 - **Status**: Open
