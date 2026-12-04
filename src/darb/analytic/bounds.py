@@ -10,7 +10,7 @@ from typing import Any, Literal
 import numpy as np
 from mujoco import MjData, MjModel, mj_forward, mj_fullM, mjtDisableBit, mjtIntegrator  # ty: ignore[missing-module-member]
 
-from darb.analytic.model import actuated_dofs, joint_speed_ceilings, torque_limits
+from darb.analytic.model import actuated_dofs, joint_speed_ceilings, terminal_torques, torque_limits
 from darb.analytic.stance import (
     WeldedStance,
     actuation_matrix,
@@ -331,13 +331,15 @@ class JointSpeedLimit:
 
     Attributes:
         dof: Dof index.
-        terminal: ``gear·|ctrl|max / damping``, the speed at which damping balances full actuation.
+        terminal: ``(actuator + spring + gravity) / damping`` (``joint_speed_ceilings``), the speed at which
+            damping balances the largest drive; coupling and constraint forces are left out.
         accel: ``α``, the joint's largest acceleration over modes, configurations and ctrl vertices (rad/s²).
         travel: ``θ``, the joint's range width (rad); ``inf`` if the joint is unlimited.
         reach: ``√(2·α·θ)``, the speed a stroke from rest reaches across the travel; ``inf`` if unlimited.
         ceiling: ``min(terminal, reach)``.
         binding: ``travel`` if the reach is below the terminal speed, else ``damping``.
-        notes: Modes whose ``α`` grid hit its cap unconverged but were accepted as not binding (empty if none).
+        notes: The terminal's three torque parts, then any modes whose ``α`` grid hit its cap unconverged but were
+            accepted as not binding.
     """
 
     dof: int
@@ -425,6 +427,7 @@ def joint_speed_limits(u: Any, spec: GridSpec = GridSpec()) -> dict[int, JointSp
     """
     model = u.model
     terminal = joint_speed_ceilings(model)
+    torques = terminal_torques(model)
     legs = {int(d): _joint_range(model, int(d)) for d in leg_dofs(model)}
     chains: dict[int, dict[int, tuple[float, float]]] = {
         body: {int(d): legs[int(d)] for d in chain_dofs(model, body)} for body in stance_bodies(model)
@@ -440,7 +443,12 @@ def joint_speed_limits(u: Any, spec: GridSpec = GridSpec()) -> dict[int, JointSp
                 lambda q, p=points[body], i=i: float(p.accel(q)[i]), outer, chain, [chain], spec
             )
         modes["flight"] = _mode_value(lambda q, i=i: float(flight.accel(q)[i]), legs, {}, list(chains.values()), spec)
-        alpha, notes = combine_mode_maxima(modes)
+        alpha, mode_notes = combine_mode_maxima(modes)
+        part = torques[dof]
+        notes = (
+            f"terminal torque: actuator {part.actuator:.6g}, spring {part.spring:.6g}, gravity {part.gravity:.6g} N*m"
+            + (f"\n{mode_notes}" if mode_notes else "")
+        )
         joint = int(model.dof_jntid[dof])
         if model.jnt_limited[joint]:
             lo, hi = model.jnt_range[joint]
@@ -573,10 +581,15 @@ _FORWARD_ASSUMPTIONS = (
     ),
     "the rigid weld ignores contact softness (solref/solimp)",
     (
-        "joint-speed ceiling is min(gear*max|ctrlrange|/damping, sqrt(2*alpha*travel)); a stroke starts from rest "
-        "(joint stops use MuJoCo's default solref damping ratio 1, critically damped, no bounce) and covers at most "
-        "the travel; alpha includes gravity and springs at zero joint velocity, Coriolis and centrifugal terms left "
-        "out; alpha is a grid max over the forward-rate domain"
+        "joint-speed ceiling is min(terminal, sqrt(2*alpha*travel)); the terminal is (gear*max|ctrlrange| + max "
+        "spring torque over the range + |g|*sum of subtree mass*lever from the joint anchor)/damping, so springs and "
+        "gravity are in, inertial coupling and constraint forces (contact, weld, joint limits) left out; a stroke "
+        "starts from rest and covers at most the travel against a rigid stop (joint stops use MuJoCo's default "
+        "solref damping ratio 1, critically damped, no bounce); alpha includes gravity and springs at zero joint "
+        "velocity, Coriolis and centrifugal terms left out; alpha is a grid max over the forward-rate domain. Known "
+        "violations on Ant: the reset transient (init_qpos ankles at 0 deg lie outside their +-[30, 70] deg ranges, "
+        "~21 rad/s expulsion, excluded because no action causes it) and the steady-state soft-stop excess (ankles "
+        "<= 15.18 rad/s against 14.58, hips ~18.2 against 17.90)"
     ),
     "the forward point's speed norm (x-z planar, 3-D on Ant) bounds |v_x|",
     (
