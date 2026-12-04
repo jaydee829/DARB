@@ -387,3 +387,26 @@ def test_callback_mlflow_failure_warns_and_training_continues(tmp_path, store, m
         _tracked_eval_run(tmp_path, store)
     assert (tmp_path / "log.npz").exists()
     assert sorted({int(r["step"]) for r in _read_curve(tmp_path / "curve.csv")}) == [0, 128, STEPS]
+
+
+class _SmallBufferTracker(GradientTracker):
+    """Starts with a one-row buffer, so every later row exercises the growth path."""
+
+    def _on_training_start(self) -> None:
+        super()._on_training_start()
+        self._allocate(1)
+
+
+def test_tracker_buffers_preallocated_from_budget_and_grow_exactly(tmp_path):
+    venv_a = DummyVecEnv([lambda: make_env(ENV) for _ in range(N_ENVS)])
+    venv_b = DummyVecEnv([lambda: make_env(ENV) for _ in range(N_ENVS)])
+    full = GradientTracker(ENV, tmp_path / "a.npz")
+    small = _SmallBufferTracker(ENV, tmp_path / "b.npz")
+    _learn(venv_a, [full])
+    _learn(venv_b, [small])
+    assert full._f.shape[0] == STEPS // N_ENVS + PPO_KW["n_steps"]
+    assert full.log.f.base is full._f
+    a, b = load_log(tmp_path / "a.npz"), load_log(tmp_path / "b.npz")
+    assert a.f.shape[0] == b.f.shape[0] == STEPS // N_ENVS
+    for name in ("f", "f0", "terminated", "truncated"):
+        np.testing.assert_array_equal(getattr(a, name), getattr(b, name))

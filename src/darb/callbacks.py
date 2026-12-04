@@ -35,8 +35,11 @@ class GradientTracker(BaseCallback):
     are not part of any ``mjtState`` spec; the copy also carries the solver warm start. The shadow is only ever written from the
     training env, never the reverse, and nothing here draws from a global RNG, so training is unchanged.
 
+    Rows go into arrays preallocated from the training budget (one row per vectorized step, plus one rollout of
+    slack), so memory is fixed up front rather than per-step objects accumulating over a long run.
+
     Attributes:
-        log: The ``TrackerLog`` of the run so far (complete after training ends).
+        log: The run's ``TrackerLog``, set at the end of training.
     """
 
     def __init__(
@@ -72,10 +75,11 @@ class GradientTracker(BaseCallback):
         self.log: TrackerLog
         self._envs: list[gym.Env] = []
         self._shadows: list[gym.Env] = []
-        self._f: list[np.ndarray] = []
-        self._f0: list[np.ndarray] = []
-        self._terminated: list[np.ndarray] = []
-        self._truncated: list[np.ndarray] = []
+        self._f = np.empty((0, 0, 0), dtype=np.float32)
+        self._f0 = np.empty_like(self._f)
+        self._terminated = np.empty((0, 0), dtype=bool)
+        self._truncated = np.empty_like(self._terminated)
+        self._rows = 0
         self._rollout_start = 0
 
     def _init_callback(self) -> None:
@@ -107,9 +111,29 @@ class GradientTracker(BaseCallback):
             dst: Any = shadow.unwrapped
             mj_copyData(dst.data, dst.model, src.data)
 
+    def _allocate(self, rows: int) -> None:
+        """Resizes the row buffers to ``rows``, keeping the rows written so far."""
+        n, k = len(self._envs), len(self._names)
+        keep = self._rows
+        for name, shape, dtype in (
+            ("_f", (rows, n, k), np.float32),
+            ("_f0", (rows, n, k), np.float32),
+            ("_terminated", (rows, n), bool),
+            ("_truncated", (rows, n), bool),
+        ):
+            buf = np.empty(shape, dtype=dtype)
+            if keep:
+                buf[:keep] = getattr(self, name)[:keep]
+            setattr(self, name, buf)
+
     def _on_training_start(self) -> None:
         self._timestep0 = self.num_timesteps
-        self._f, self._f0, self._terminated, self._truncated = [], [], [], []
+        n = len(self._envs)
+        remaining = max(int(getattr(self.model, "_total_timesteps", 0)) - self.num_timesteps, 0)
+        # PPO finishes its last rollout, so it can step past the budget by up to one rollout.
+        slack = int(getattr(self.model, "n_steps", 1))
+        self._rows = 0
+        self._allocate(-(-remaining // n) + slack)
         self._rollout_start = 0
         if self.analytic_csv is not None and mlflow.active_run() is not None:
             sha = _sha256(self.analytic_csv)
@@ -120,11 +144,10 @@ class GradientTracker(BaseCallback):
     def _on_step(self) -> bool:
         infos = self.locals["infos"]
         dones = self.locals["dones"]
-        n = len(self._envs)
-        f = np.empty((n, len(self._names)), dtype=np.float32)
-        f0 = np.empty_like(f)
-        terminated = np.empty(n, dtype=bool)
-        truncated = np.empty(n, dtype=bool)
+        if self._rows == len(self._f):
+            self._allocate(2 * len(self._f) + 1)
+        t = self._rows
+        f, f0, terminated, truncated = self._f[t], self._f0[t], self._terminated[t], self._truncated[t]
         for e, shadow in enumerate(self._shadows):
             # The shadow is never reset after construction; its own done flags (e.g. its TimeLimit) are ignored.
             _, _, _, _, info0 = shadow.step(self._zero)
@@ -132,32 +155,30 @@ class GradientTracker(BaseCallback):
             f[e] = [infos[e]["darb_components"][c] for c in self._names]
             truncated[e] = bool(infos[e].get("TimeLimit.truncated", False))
             terminated[e] = bool(dones[e]) and not truncated[e]
-        self._f.append(f)
-        self._f0.append(f0)
-        self._terminated.append(terminated)
-        self._truncated.append(truncated)
+        self._rows += 1
         # DummyVecEnv has already auto-reset finished envs, so this is the next step's pre-state.
         self._copy_pre_states()
         return True
 
     def _build_log(self) -> TrackerLog:
-        n, k = len(self._envs), len(self._names)
+        """The rows written so far, as views into the buffers (no copy)."""
+        rows = self._rows
         return TrackerLog(
             names=list(self._names),
             kinds=list(self._kinds),
-            f=np.stack(self._f) if self._f else np.empty((0, n, k), dtype=np.float32),
-            f0=np.stack(self._f0) if self._f0 else np.empty((0, n, k), dtype=np.float32),
-            terminated=np.stack(self._terminated) if self._terminated else np.empty((0, n), dtype=bool),
-            truncated=np.stack(self._truncated) if self._truncated else np.empty((0, n), dtype=bool),
+            f=self._f[:rows],
+            f0=self._f0[:rows],
+            terminated=self._terminated[:rows],
+            truncated=self._truncated[:rows],
             dt=self._dt,
             timestep0=self._timestep0,
         )
 
     def _on_rollout_end(self) -> None:
-        rows = len(self._f)
+        rows = self._rows
         if self.log_to_mlflow and mlflow.active_run() is not None:
-            self.log = self._build_log()
-            metrics = summarize(self.log, rows, self.half_life, self.analytic_ranges, rollout_start=self._rollout_start)
+            log = self._build_log()
+            metrics = summarize(log, rows, self.half_life, self.analytic_ranges, rollout_start=self._rollout_start)
             step = self.num_timesteps
             write_or_warn(lambda: mlflow.log_metrics(metrics, step=step))
         self._rollout_start = rows

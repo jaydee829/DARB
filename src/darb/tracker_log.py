@@ -197,8 +197,9 @@ def summarize(
 
     for kind in KINDS:
         for variant in VARIANTS:
-            x = changes[kind].copy()
+            x = changes[kind]
             if variant == "exclude_sparse_events":
+                x = x.copy()
                 x[event] = np.nan
             per_comp = {}
             for i, name in enumerate(log.names):
