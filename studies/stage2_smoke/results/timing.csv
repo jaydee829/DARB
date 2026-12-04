@@ -1,2 +1,2 @@
 task,arm,seed,total_timesteps,n_envs,with_callbacks_s,without_s,overhead_frac
-Hopper-v5,default,0,16384,4,15.29302016,10.9185654,0.4006437294
+Hopper-v5,default,0,16384,4,14.63109403,10.83372851,0.3505132621
