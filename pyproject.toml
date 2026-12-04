@@ -42,6 +42,10 @@ explicit = true
 [tool.ruff]
 line-length = 120
 
+[tool.ruff.lint.isort]
+# The gitignored MLflow store at the repo root is also named mlflow/, which ruff would otherwise read as first-party.
+known-third-party = ["mlflow"]
+
 [tool.pytest.ini_options]
 markers = ["slow: excluded by default"]
 addopts = "-m 'not slow'"
