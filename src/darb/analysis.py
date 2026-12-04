@@ -82,6 +82,8 @@ def paired_bootstrap_iqm_diff(
 ) -> tuple[float, float, float]:
     """``iqm(arm) - iqm(default)`` with one seed-index draw per resample applied to both arrays."""
     default, arm = np.asarray(default, dtype=float), np.asarray(arm, dtype=float)
+    if default.shape != arm.shape:
+        raise ValueError(f"paired arrays differ in shape: {default.shape} vs {arm.shape}")
     idx = _draw(len(default), n_resamples, np.random.default_rng(rng_seed))
     lo, hi = _interval(_iqm_rows(arm[idx]) - _iqm_rows(default[idx]), ci)
     return iqm(arm) - iqm(default), float(lo), float(hi)
@@ -126,8 +128,13 @@ def paired_stratified_bootstrap_iqm_diff(
     ci: float = CI,
 ) -> tuple[float, float, float]:
     """Stratified pooled-IQM difference (arm minus default); each task's draw is shared by both arms."""
+    if set(default) != set(arm):
+        raise ValueError(f"task keys differ: {sorted(default)} vs {sorted(arm)}")
     default = {t: np.asarray(v, dtype=float) for t, v in default.items()}
     arm = {t: np.asarray(arm[t], dtype=float) for t in default}
+    for t in default:
+        if default[t].shape != arm[t].shape:
+            raise ValueError(f"task {t!r}: paired arrays differ in shape")
     draws = _stratified_draws({t: len(v) for t, v in default.items()}, n_resamples, rng_seed)
     lo, hi = _interval(_pooled_iqm(arm, draws) - _pooled_iqm(default, draws), ci)
     return _pooled_point(arm) - _pooled_point(default), float(lo), float(hi)
@@ -235,6 +242,7 @@ def arm_comparison_rows(
                 "n_reached": a_reached,
                 "default_n_reached": d_reached,
                 "n_seeds": len(curves),
+                "default_n_seeds": len(default_curves),
                 "threshold": thr,
             }
         )

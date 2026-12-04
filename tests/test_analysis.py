@@ -110,3 +110,16 @@ def test_arm_comparison_rows_columns():
     }  # fmt: skip
     assert expected <= set(rows[0])
     assert rows[0]["n_seeds"] == 5
+
+
+def test_paired_functions_reject_mismatched_inputs():
+    with pytest.raises(ValueError):
+        an.paired_bootstrap_iqm_diff(np.zeros(5), np.zeros(6), 10, 0)
+    with pytest.raises(ValueError):
+        an.paired_stratified_bootstrap_iqm_diff({"a": np.zeros(3)}, {"b": np.zeros(3)}, 10, 0)
+    with pytest.raises(ValueError):
+        an.paired_stratified_bootstrap_iqm_diff({"a": np.zeros(3)}, {"a": np.zeros(4)}, 10, 0)
+    with pytest.raises(ValueError):
+        an.arm_comparison_rows(
+            {"default": np.zeros((5, 3)), "x": np.zeros((6, 3))}, np.array([0, 50, 100]), 100, "default"
+        )
