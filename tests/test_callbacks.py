@@ -1,3 +1,4 @@
+import csv
 import math
 from pathlib import Path
 from types import SimpleNamespace
@@ -15,7 +16,7 @@ from stable_baselines3.common.callbacks import BaseCallback
 from stable_baselines3.common.vec_env import DummyVecEnv, VecNormalize
 
 from darb.analytic.tightness import _OneStep
-from darb.callbacks import GradientTracker
+from darb.callbacks import GradientTracker, LearningCurveEval
 from darb.provenance import _sha256
 from darb.tracker_log import analytic_reference, consecutive_abs_df, load_log, summarize
 from darb.tracking import get_or_create_experiment, tracking_uri
@@ -209,3 +210,91 @@ def test_tracker_rejects_non_dummy_vec_env(tmp_path):
     fake: Any = SimpleNamespace(get_env=lambda: SimpleNamespace(unwrapped=object()), logger=None)
     with pytest.raises(TypeError):
         tracker.init_callback(fake)
+
+
+def _read_curve(path: Path) -> list[dict[str, str]]:
+    with open(path, newline="") as fh:
+        return list(csv.DictReader(fh))
+
+
+def test_eval_is_passive(tmp_path):
+    a = train_ppo(ENV, None, seed=3, total_timesteps=STEPS, out_dir=tmp_path / "a", n_envs=N_ENVS, ppo_kwargs=PPO_KW)
+    cbs = [
+        GradientTracker(ENV, tmp_path / "log.npz"),
+        LearningCurveEval(ENV, tmp_path / "curve.csv", eval_every=128, eval_episodes=1),
+    ]
+    b = train_ppo(
+        ENV, None, seed=3, total_timesteps=STEPS, out_dir=tmp_path / "b", n_envs=N_ENVS, ppo_kwargs=PPO_KW,
+        callbacks=cbs,
+    )  # fmt: skip
+    pa = PPO.load(a / "model.zip", device="cpu").policy.state_dict()
+    pb = PPO.load(b / "model.zip", device="cpu").policy.state_dict()
+    assert pa.keys() == pb.keys()
+    for k in pa:
+        assert torch.equal(pa[k], pb[k]), k
+    na = VecNormalize.load(str(a / "vecnormalize.pkl"), DummyVecEnv([lambda: make_env(ENV)]))
+    nb = VecNormalize.load(str(b / "vecnormalize.pkl"), DummyVecEnv([lambda: make_env(ENV)]))
+    ra: Any = na.obs_rms
+    rb: Any = nb.obs_rms
+    np.testing.assert_array_equal(ra.mean, rb.mean)
+    np.testing.assert_array_equal(ra.var, rb.var)
+
+
+def test_eval_points_include_zero_and_end(tmp_path):
+    csv_path = tmp_path / "curve.csv"
+    train_ppo(
+        ENV, None, seed=0, total_timesteps=STEPS, out_dir=tmp_path / "r", n_envs=N_ENVS, ppo_kwargs=PPO_KW,
+        callbacks=[LearningCurveEval(ENV, csv_path, eval_every=128, eval_episodes=2)],
+    )  # fmt: skip
+    rows = _read_curve(csv_path)
+    assert set(rows[0]) == {"step", "episode", "seed", "return"}
+    steps = [int(r["step"]) for r in rows]
+    assert sorted(set(steps)) == [0, 128, 256]
+    assert all(steps.count(s) == 2 for s in set(steps))
+
+
+def test_eval_seeds_shared_across_arms(tmp_path):
+    curves = []
+    for name, w in (("a", {"forward": 1.0, "ctrl": 1.0}), ("b", {"forward": 9.0, "ctrl": 0.1})):
+        path = tmp_path / f"{name}.csv"
+        train_ppo(
+            ENV, w, seed=0, total_timesteps=128, out_dir=tmp_path / name, n_envs=N_ENVS, ppo_kwargs=PPO_KW,
+            callbacks=[LearningCurveEval(ENV, path, eval_every=128, eval_episodes=2, eval_seed_base=500)],
+        )  # fmt: skip
+        curves.append([r for r in _read_curve(path) if r["step"] == "0"])
+    a, b = curves
+    assert [r["seed"] for r in a] == [r["seed"] for r in b] == ["500", "501"]
+    assert [r["return"] for r in a] == [r["return"] for r in b]
+
+
+def test_eval_scores_raw_reward(tmp_path):
+    path = tmp_path / "curve.csv"
+    train_ppo(
+        ENV, {"forward": 9.0, "ctrl": 0.1}, seed=0, total_timesteps=128, out_dir=tmp_path / "r", n_envs=N_ENVS,
+        ppo_kwargs=PPO_KW,
+        callbacks=[LearningCurveEval(ENV, path, eval_every=10_000, eval_episodes=2, eval_seed_base=700)],
+    )  # fmt: skip
+    step0 = [r for r in _read_curve(path) if r["step"] == "0"]
+    # Step-0 policy and obs stats are those of a fresh model: rebuild them with the same seed and no updates.
+    venv = VecNormalize(
+        DummyVecEnv([lambda: make_env(ENV, {"forward": 9.0, "ctrl": 0.1}) for _ in range(N_ENVS)]),
+        norm_obs=True,
+        norm_reward=True,
+    )
+    venv.seed(0)
+    model = PPO("MlpPolicy", venv, seed=0, device="cpu", verbose=0, **PPO_KW)
+    venv.reset()
+    obs_rms: Any = venv.obs_rms
+    env = make_env(ENV)
+    for i, row in enumerate(step0):
+        obs, _ = env.reset(seed=700 + i)
+        ret, done = 0.0, False
+        while not done:
+            z = np.clip(
+                (obs - obs_rms.mean) / np.sqrt(obs_rms.var + venv.epsilon), -venv.clip_obs, venv.clip_obs
+            ).astype(np.float32)
+            action, _ = model.predict(z, deterministic=True)
+            obs, r, term, trunc, _ = env.step(action)
+            ret += float(r)
+            done = term or trunc
+        assert float(row["return"]) == pytest.approx(ret, rel=1e-9)

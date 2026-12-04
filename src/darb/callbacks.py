@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import copy
+import csv
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -163,3 +165,107 @@ class GradientTracker(BaseCallback):
         save_log(self.log, self.out_path)
         for shadow in self._shadows:
             shadow.close()
+
+
+class LearningCurveEval(BaseCallback):
+    """Scores the deterministic policy on fixed episode seeds at set points in training.
+
+    Every arm evaluates on the same seeds with the env's own raw reward (no ``ReweightWrapper``), so curves are
+    comparable across reward weightings. Evaluation uses its own env and a frozen copy of the observation
+    statistics, and never touches the training env, ``VecNormalize`` or any global RNG, so training is unchanged.
+
+    Points are step 0, each time ``num_timesteps`` crosses a multiple of ``eval_every`` (checked at rollout ends,
+    recorded at the actual step), and the end of training.
+    """
+
+    def __init__(
+        self,
+        env_id: str,
+        out_csv: Path,
+        eval_every: int = 40_960,
+        eval_episodes: int = 10,
+        final_eval_episodes: int | None = None,
+        eval_seed_base: int = 1_000_000,
+        env_kwargs: Mapping[str, Any] | None = None,
+        log_to_mlflow: bool = True,
+    ) -> None:
+        """Configures the evaluation.
+
+        Args:
+            env_id: Gymnasium id of the env to score on (the default-reward env, not the training arm's).
+            out_csv: CSV with columns ``step, episode, seed, return``, one row per episode.
+            eval_every: Timestep interval between evaluations.
+            eval_episodes: Episodes per evaluation point.
+            final_eval_episodes: Episodes at the end-of-training point; ``eval_episodes`` when None.
+            eval_seed_base: Episode ``i`` is reset with ``eval_seed_base + i``.
+            env_kwargs: ``gym.make`` kwargs, matching the training env's.
+            log_to_mlflow: Log ``eval/mean_return`` to the active MLflow run at each point.
+        """
+        super().__init__()
+        self.env_id = env_id
+        self.out_csv = Path(out_csv)
+        self.eval_every = eval_every
+        self.eval_episodes = eval_episodes
+        self.final_eval_episodes = final_eval_episodes
+        self.eval_seed_base = eval_seed_base
+        self.env_kwargs = dict(env_kwargs or {})
+        self.log_to_mlflow = log_to_mlflow
+        self._rows: list[tuple[int, int, int, float]] = []
+        self._last_step: int | None = None
+        self._env: gym.Env | None = None
+
+    def _init_callback(self) -> None:
+        self._env = make_env(self.env_id, **self.env_kwargs)
+
+    def _evaluate(self, n_episodes: int) -> None:
+        env = self._env
+        assert env is not None
+        venv = self.model.get_vec_normalize_env()
+        if venv is None:
+            raise ValueError("LearningCurveEval needs a VecNormalize-wrapped training env")
+        # A snapshot, so later training updates cannot change what this point was scored with.
+        obs_rms: Any = copy.deepcopy(venv.obs_rms)
+        clip, eps = venv.clip_obs, venv.epsilon
+        returns = []
+        for i in range(n_episodes):
+            seed = self.eval_seed_base + i
+            obs, _ = env.reset(seed=seed)
+            ret, done = 0.0, False
+            while not done:
+                z = np.clip((obs - obs_rms.mean) / np.sqrt(obs_rms.var + eps), -clip, clip).astype(np.float32)
+                action, _ = self.model.predict(z, deterministic=True)
+                obs, reward, terminated, truncated, _ = env.step(action)
+                ret += float(reward)
+                done = terminated or truncated
+            returns.append(ret)
+            self._rows.append((self.num_timesteps, i, seed, ret))
+        self._last_step = self.num_timesteps
+        self._write()
+        if self.log_to_mlflow and mlflow.active_run() is not None:
+            mlflow.log_metric("eval/mean_return", float(np.mean(returns)), step=self.num_timesteps)
+
+    def _write(self) -> None:
+        self.out_csv.parent.mkdir(parents=True, exist_ok=True)
+        with open(self.out_csv, "w", newline="") as fh:
+            writer = csv.writer(fh)
+            writer.writerow(["step", "episode", "seed", "return"])
+            writer.writerows(self._rows)
+
+    def _on_training_start(self) -> None:
+        self._rows = []
+        self._evaluate(self.eval_episodes)
+
+    def _on_step(self) -> bool:
+        return True
+
+    def _on_rollout_end(self) -> None:
+        last = self._last_step or 0
+        if self.num_timesteps // self.eval_every > last // self.eval_every:
+            self._evaluate(self.eval_episodes)
+
+    def _on_training_end(self) -> None:
+        if self._last_step != self.num_timesteps:
+            self._evaluate(self.eval_episodes if self.final_eval_episodes is None else self.final_eval_episodes)
+        if self._env is not None:
+            self._env.close()
+            self._env = None
