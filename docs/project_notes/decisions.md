@@ -217,7 +217,7 @@ This file documents key architectural decisions, their context, and trade-offs.
 - `rliable` -> rejected (pandas 3 break above). BCa intervals -> rejected (above).
 
 **Consequences:**
-- Smoke callback overhead (tracker + eval + MLflow) was 0.36–0.41 of training time at 16,384 steps. It likely grows with run length because each rollout's `summarize` recomputes over all rows so far (O(T²) total); to be measured at full length in spec 3's pilot, and an incremental summary may be needed.
+- Smoke callback overhead (tracker + eval + MLflow) was 0.35–0.41 of training time at 16,384 steps (0.35 after the final-review fixes). It likely grows with run length because each rollout's `summarize` recomputes over all rows so far (O(T²) total); to be measured at full length in spec 3's pilot, and an incremental summary may be needed.
 - The steps-to-threshold rule would degenerate to step 0 when the default arm's final IQM is at or below its step-0 IQM (seen at smoke size: the untrained Hopper policy stands and earns survive reward). The guard above makes it NaN instead; the author confirms the guard before spec 3 (OPEN item in `issues.md`).
 - Raw tracker logs are about 0.2 MB per 16,384-step Hopper run; spec 2 estimates about 6 GB across spec 3.
 - Links: spec `docs/superpowers/specs/2026-12-04-stage2-infrastructure-design.md`, plan `docs/superpowers/plans/2026-12-04-stage2-infrastructure.md`.
