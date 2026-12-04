@@ -14,21 +14,27 @@ This file tracks work history and ticket references.
 
 <!-- Newest first. -->
 
+### 2026-12-04 - STAGE2-003: Spec 2 infrastructure and smoke timings (for spec 3's budget pilot)
+- **Status**: Completed on branch `stage2/spec2-infrastructure` (PR pending)
+- **Description**: Passive gradient tracker, learning-curve eval, MLflow tracking, analysis, schedule-aware runner, Hopper smoke study (2 arms x 2 seeds x 16,384 steps, 4 envs).
+- **URL**: ADR-018, `docs/superpowers/specs/2026-12-04-stage2-infrastructure-design.md`, `docs/superpowers/plans/2026-12-04-stage2-infrastructure.md`, `studies/stage2_smoke/results/`
+- **Notes**: Callback overhead fraction 0.40 alone (15.29 s with vs 10.92 s without; earlier 0.36 and 0.41), measured at 16,384 steps only; likely grows with run length (per-rollout `summarize` over all rows). Per-run wall time 19.6–20.7 s with 2 jobs at once (about 30% slower per step than alone). Step cost 0.00085 s/step alone. Whole smoke `all` took 1 min 46 s. Spec 3's pilot must measure overhead at full length before committing compute. Smoke statistics (2 seeds) are plumbing checks only.
+
 ### 2026-12-02 - FUTURE: Ablation, K independent of k_gym
 - **Status**: Idea (not scheduled)
 - **Description**: Rerun the analytic and online DARB arms with a K that doesn't use the hand-tuned weights, e.g. the dissertation's max reward per type with each normalized term budgeted at 1. This changes the dense-vs-sparse balance, so it belongs with the sparse/dense direction (roadmap direction 5).
 - **URL**: ADR-014 in `docs/project_notes/decisions.md`
 
 ### 2026-12-02 - STAGE2: Stage-2 structure agreed
-- **Status**: In progress (spec 1 done, PR #2 https://github.com/jaydee829/DARB/pull/2; spec 2 next)
+- **Status**: In progress (spec 1 done, PR #2 https://github.com/jaydee829/DARB/pull/2; spec 2 implemented on `stage2/spec2-infrastructure` 2026-12-04, smoke run committed, awaiting review/merge; spec 3 next)
 - **Description**: Four specs in order: (1) analytic derivations, (2) MLflow + analysis + runner breaks + passive tracker, (3) baseline runs, (4) online DARB. See ADR-008 to ADR-012.
 - **URL**: `docs/project_notes/decisions.md`
 
 ### 2026-12-02 - STAGE2-002: Adopt MLflow for training tracking
-- **Status**: Not started
+- **Status**: Implemented (2026-12-04, spec 2; smoke study logs 4 runs to `mlflow/mlflow.db`)
 - **Description**: Log training runs, configs, metrics and provenance to MLflow; current `.meta.json`/`run.json` sidecars were designed to map onto a tracker.
-- **URL**: N/A
-- **Notes**: Part of stage-2 spec 2 (ADR-008).
+- **URL**: ADR-018 in `docs/project_notes/decisions.md`, `src/darb/tracking.py`, `src/darb/experiment.py`, `studies/stage2_smoke/`
+- **Notes**: Part of stage-2 spec 2 (ADR-008). Create the store and experiment in the parent before launching jobs (`bugs.md`, 2026-12-04).
 
 ### 2026-12-02 - STAGE2-001: Human-verifiable analytic gradients for MuJoCo tasks
 - **Status**: Completed (2026-12-02; follow-ons 2026-12-03/04), merged to main via PR #2 (2026-12-04): https://github.com/jaydee829/DARB/pull/2
@@ -47,6 +53,7 @@ This file tracks work history and ticket references.
 ### 2026-12-02 - OPEN: Theory items for the author
 - **Status**: Open
 - **Description**: Check Chapter IV training logs for Position-subtask gains (wrapper gives k = (1.979, 0.021), not printed (1,1)); choose a k_c-spread threshold (report §7); possible vs reachable range for Eq. 15.
+- **Added 2026-12-04**: spec-1's `_OneStep` numerical check calls `set_state` (`mj_forward`), so on Ant its body `xpos` is consistent with `qpos`. In training, Gymnasium Ant's forward reward uses `xpos` lagged one substep (about 7e-3 gap in one sample; Hopper, Walker2d and HalfCheetah unaffected). Spec-1 code unchanged; the spec-2 shadow env copies full MjData and so matches training.
 - **URL**: `docs/theory_check.md`, `studies/env_selection/report.md`
 
 ### 2026-12-02 - OPEN: Stage-1 deferred provenance gaps
