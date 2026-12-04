@@ -508,9 +508,12 @@ class PitchWindow:
 
     While the episode runs, the torso pitch has stayed in ``(lo, hi)`` at every env-step boundary since reset. Run
     time backwards from a state with pitch ``θ`` and rate ``ω > 0``: with ``|pitch accel| ≤ alpha``, the pitch ``s``
-    earlier is at least ``θ − ω·s + ½·alpha·s²``, which must stay ``≥ lo``; at ``s = ω/alpha`` this gives ``ω ≤ √(2·alpha·(θ − lo)) ≤ √(2·alpha·width)``, and the same on the upper edge for
+    earlier is at most ``θ − ω·s + ½·alpha·s²``, and it must stay ``≥ lo``, so that bound must too; at
+    ``s = ω/alpha`` this gives ``ω ≤ √(2·alpha·(θ − lo)) ≤ √(2·alpha·width)``, and the same on the upper edge for
     ``ω < 0``. Health is checked only every env step ``dt``, and the parabola's excursion between two checks is at
-    most ``alpha·dt²/8``, so ``w_max = √(2·alpha·(width + alpha·dt²/8))``.
+    most ``alpha·dt²/8``, so ``w_max = √(2·alpha·(width + alpha·dt²/8))``. At a mid-step state ``θ`` can exceed
+    ``hi`` by up to ``alpha·dt²/8``; with ``ω > 0`` there, a healthy next check forces ``ω < alpha·dt/2``, so the
+    cap still holds, and the terminating step is covered by the ``+ max|Δf|`` term of the range.
 
     Attributes:
         dof: The root pitch dof (the planar root's hinge).
@@ -780,11 +783,14 @@ _PITCH_WINDOW_ASSUMPTION = (
     "alpha*s^2/2 >= lo for all earlier s, and at s = omega/alpha this gives omega <= sqrt(2*alpha*(theta - lo)) <= "
     "sqrt(2*alpha*W) (likewise at the upper edge); health is checked only every env step dt, so the pitch can leave "
     "and re-enter between checks by at most alpha*dt^2/8, giving |pitch rate| <= w_max = "
-    "sqrt(2*alpha_pitch*(W + alpha_pitch*dt^2/8)); the reset pitch-rate noise is negligible (it adds omega0^2 ~ "
-    "(0.005)^2 to w_max^2); alpha_pitch is evaluated at zero velocity, so the velocity-product (Coriolis and "
-    "centrifugal) terms are excluded, an assumption the rollout validation checks; alpha_pitch is the largest |torso pitch acceleration| over the ctrl vertices at zero "
-    "velocity, gravity and springs included, joint-limit constraint forces left out (the rigid-stop assumption of "
-    "the joint ceilings), impacts excluded, a grid max over each welded foot and flight on the forward-rate domain; "
+    "sqrt(2*alpha_pitch*(W + alpha_pitch*dt^2/8)); at a mid-step state theta can exceed hi by up to alpha*dt^2/8, "
+    "and with omega > 0 there a healthy next check forces omega < alpha*dt/2, so the cap still holds, the "
+    "terminating step being covered by the + max|df| term; the reset pitch-rate noise is negligible (it adds "
+    "omega0^2 ~ (0.005)^2 to w_max^2); alpha_pitch is the largest |torso pitch acceleration| over the ctrl "
+    "vertices at zero velocity, so the velocity-product (Coriolis and centrifugal) terms are excluded, an "
+    "assumption the rollout validation checks; gravity and springs are included, joint-limit constraint forces "
+    "left out (the rigid-stop assumption of the joint ceilings), impacts excluded, a grid max over each welded "
+    "foot and flight on the forward-rate domain; "
     "with a foot welded the pitch rate is c*qdot (c the pitch row of the welded root map), so v_max is the vertex "
     "max of ||G*qdot|| over the box |qdot_j| <= ceiling_j intersected with the slab |c*qdot| <= w_max, gridded over "
     "the chain joints; the terminating step leaves the window and still pays forward reward, so range_max = v_max + "
@@ -799,9 +805,9 @@ def forward_bound(u: Any, spec: GridSpec = GridSpec()) -> TermBound:
     foot's chain joints. On tasks with a healthy pitch window (``pitch_window``), ``v_max`` is instead the max over
     the same grid of ``slab_box_max_norm(G, c, q̇max, w_max)`` and the range is ``±(v_max + max_abs_df)``, since
     the terminating step leaves the window and still pays forward reward. ``max_abs_df`` is the max of
-    ``forward_rate`` over modes (each foot welded, then flight) and configurations: per foot, the chain joints on a converged grid and the other legs' joints on a
-    3-point grid with top-3 refinement; in flight, every leg joint on a 3-point grid, the top 3 combinations
-    refined over each leg's chain (``_mode_search``).
+    ``forward_rate`` over modes (each foot welded, then flight) and configurations: per foot, the chain joints on
+    a converged grid and the other legs' joints on a 3-point grid with top-3 refinement; in flight, every leg
+    joint on a 3-point grid, the top 3 combinations refined over each leg's chain (``_mode_search``).
 
     Args:
         u: Unwrapped MuJoCo env.
