@@ -32,8 +32,8 @@ half_life: 10000
 jobs: 2
 torch_threads: 1
 poll_s: 5
-# Seconds per env step with the callbacks, from this study's timing command run alone (2026-12-04: 13.9 s for
-# 16,384 steps, results/timing.csv). Orders jobs and bounds start times until finished runs give an estimate.
+# Seconds per env step with the callbacks, from this study's timing command run alone (results/timing.csv; 0.85 to
+# 0.96 ms/step over the 2026-12-04 measurements). Orders jobs and bounds start times until finished runs exist.
 step_cost_s: 0.00085
 
 # Tracker figures: one arm (tracked dynamics depend on the policy) and one sparse-event variant (the stage-1 ruling).
