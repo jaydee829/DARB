@@ -121,6 +121,8 @@ This file documents key architectural decisions, their context, and trade-offs.
 - Runs are cached per (task, arm, seed); an interruption loses only in-flight runs unless mid-run checkpoint resume is added (spec 2 decides).
 
 ### ADR-013: Analytic bounds use welded stance feet, declared-limit extremes, action-driven Δf (2026-12-02)
+**Status:** Joint-speed terminal revised by ADR-016 (travel reach) and ADR-017 (springs and gravity in the terminal, 2026-12-04).
+
 **Decision:**
 - Forward-velocity bound: no-slip with the stance foot welded (no rotation), max over feet, one at a time; joint-speed ceilings are gear·ctrl_max/damping, with springs, gravity and coupling stated as assumptions (author ruling, spec 1 builder check).
 - Max |Δf| counts only the change an action can cause in one step (DARB is defined via ∂s/∂a); impacts and other state-driven jumps are excluded, for every term including Ant contact.
@@ -155,6 +157,8 @@ This file documents key architectural decisions, their context, and trade-offs.
 - All are bounds over finite domains under stated assumptions, not proofs; tightness.csv reports looseness per source.
 
 ### ADR-016: Travel-limited joint speed ceilings (2026-12-03)
+**Status:** Revised by ADR-017 (2026-12-04): terminal now counts springs and gravity; travel reach kept as a rigid-stop assumption with stated Ant violations; pitch window added.
+
 **Context:**
 - ADR-013's ceiling gear·ctrl_max/damping ignored joint limits, so forward spans were 15×–870× the numerical spans (Ant joints at 150 rad/s across a 0.7–1.05 rad travel). That looseness skews the realized balance and made every K rule tried unworkable.
 
@@ -169,6 +173,28 @@ This file documents key architectural decisions, their context, and trade-offs.
 
 **Consequences:**
 - Forward spans now 3.9× (Ant) to 101× (Walker2d) the numerical spans; HalfCheetah unchanged (damping binds). See `docs/analytic_gradients.md`, `docs/superpowers/specs/2026-12-03-joint-travel-ceiling-design.md`.
+
+### ADR-017: Spring/gravity terminal, rigid-stop reach with stated violations, pitch window (2026-12-04)
+**Context:**
+- HalfCheetah's terminal `gear·ctrl_max/damping` (ADR-013) was not a bound: bang-bang rollout peaks 29.6–40.5 rad/s against 20–26.7. Its springs (stiffness 60–240) were left out.
+- The soft-stop ceiling planned in `docs/superpowers/specs/2026-12-03-soft-stop-and-pitch-window-design.md` hit its fallback: MuJoCo's effective limit impedance makes Walker2d's and HalfCheetah's stops underdamped, so the one-switch worst case is not proven.
+- Ant's 21 rad/s ankle peaks are the post-reset expulsion: `init_qpos` puts every ankle at 0 rad, outside its ±[0.524, 1.222] rad range.
+
+**Decision (author rulings 2026-12-04; revises ADR-013 and ADR-016):**
+- Terminal = (gear·max|ctrlrange| + spring + gravity)/damping, closed form. Spring = stiffness·max(|lo − ref|, |hi − ref|); gravity = |g|·Σ subtree mass × kinematic path lever from the joint anchor (configuration- and orientation-free). Inertial coupling and constraint forces left out (stated; rollout-checked).
+- Travel reach √(2αθ) kept, labelled `assumption` (rigid stop). Known Ant violations stated: reset transient (~21 rad/s, excluded because no action causes it and k_c measures control-driven change) and steady-state soft-stop excess (ankles ≤ 15.18 against 14.58, hips ≈ 18.2 against 17.90, about 4%).
+- Pitch window on terminating tasks with `healthy_angle_range` (Hopper, Walker2d): w_max = √(2·α_pitch·(W + α_pitch·dt²/8)) by a backward-time argument; joint-limit forces and velocity-product terms left out of α_pitch (stated); v_max = vertex max of ‖Gq̇‖ over the speed box cut by the slab |c·q̇| ≤ w_max; range = v_max + max|Δf| (terminating step pays forward reward).
+- Slow rollout validation (`tests/test_analytic_validation.py`) checks joint speed, pitch rate and x_velocity and never sets a value; Ant's joint-speed check is `xfail(strict=True)`.
+- Framing (author): analytic DARB where the dynamics give a good gradient approximation; online DARB (stage 2, spec 4, ADR-008) where they are complex or hard to bound. Every task gets the analytic-vs-observed comparison of k_c and performance; HalfCheetah is expected to be the one to watch and the motivating example.
+
+**Alternatives Considered:**
+- Soft-stop cycle ceiling (MuJoCo solref/solimp model with bang-bang search) -> dropped: underdamped effective stops break the one-switch argument; would need unsupported guesses.
+- Stroke-energy integral v² ≤ 2∫α(q)dq (with or without own damping) -> rejected: prototype (2026-12-04) moved HalfCheetah's ceilings ≈4% on one joint.
+- Measured-peak ceilings -> rejected as a method (experience, not derivation); prototype gives HalfCheetah ±73.3 m/s even so, so the looseness is gait-level, a non-goal.
+
+**Consequences:**
+- Forward ranges: Hopper ±58.03 → ±40.46, Walker2d ±232 → ±174.1, HalfCheetah ±44.71 → ±120.6 (now a bound), Ant ±13.31 unchanged. ADR-014 stays under revisit.
+- Walker2d dof 8 rollout peak 109.16 against 110.71 (1.4% margin); x_velocity validation is weak (peaks 3–5 m/s against ranges 13–174). See `docs/analytic_gradients.md`.
 
 ## Usage Tips
 

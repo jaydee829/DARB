@@ -131,6 +131,69 @@ def test_doc_ceiling_table_matches_notes(row):
         assert any(len(r) == 8 and r[0] == dof and r[2:] == want for r in rows), (dof, want)
 
 
+TERMINAL_PARTS = re.compile(
+    r"^dof (\d+): terminal (\S+),[^\n]*?; terminal torque: actuator (\S+), spring (\S+), gravity (\S+) N\*m",
+    re.MULTILINE,
+)
+
+
+@pytest.mark.parametrize(
+    "row",
+    pd.read_csv(RESULTS / "analytic_bounds.csv").query("component == 'forward'").to_dict("records"),
+    ids=lambda r: r["task"],
+)
+def test_doc_terminal_parts_match_notes(row):
+    # Terminal-torque rows are `| dof | joint | actuator | spring | gravity | damping | terminal |`; damping is read
+    # from the model, the rest from the notes.
+    found = TERMINAL_PARTS.findall(row["notes"])
+    assert found
+    damping = unwrapped(row["task"]).model.dof_damping
+    rows = table_rows(task_section(row["task"]))
+    for dof, terminal, *parts in found:
+        want = [*(fmt(float(x)) for x in parts), fmt(float(damping[int(dof)])), fmt(float(terminal))]
+        assert any(len(r) == 7 and r[0] == dof and r[2:] == want for r in rows), (dof, want)
+
+
+WINDOW = re.compile(
+    r"^pitch window W (\S+) rad \(healthy_angle_range (\S+)\.\.(\S+), dof \d+\), alpha_pitch (\S+) "
+    r"rad/s\^2, w_max (\S+) rad/s",
+    re.MULTILINE,
+)
+WINDOW_VMAX = re.compile(r"^pitch window: v_max (\S+) against (\S+) without it$", re.MULTILINE)
+
+
+@pytest.mark.parametrize(
+    "row",
+    pd.read_csv(RESULTS / "analytic_bounds.csv").query("component == 'forward'").to_dict("records"),
+    ids=lambda r: r["task"],
+)
+def test_doc_pitch_window_matches_notes(row):
+    # The window row is `| healthy range | W | α_pitch | w_max | v_max with window | v_max without | max abs Δf |
+    # range max |`; a task without a window must not claim one.
+    found = WINDOW.findall(row["notes"])
+    section = task_section(row["task"])
+    if not found:
+        assert "**Pitch window**" not in section
+        return
+    ((width, lo, hi, alpha, w_max),) = found
+    ((v_window, v_free),) = WINDOW_VMAX.findall(row["notes"])
+    want = [
+        f"{fmt(float(lo))}..{fmt(float(hi))}",
+        *(fmt(float(x)) for x in (width, alpha, w_max, v_window, v_free)),
+        fmt(row["max_abs_df"]),
+        fmt(row["range_max"]),
+    ]
+    assert "**Pitch window**" in section
+    assert want in table_rows(section), want
+
+
+def test_doc_does_not_call_the_joint_ceiling_conservative():
+    # A review refuted that claim (MuJoCo's soft stops exceed the rigid-stop reach on Ant); keep it out.
+    paragraphs = re.split(r"\n\s*\n|\n\s*[-\d]+\.? ", DOC.read_text())
+    bad = [p for p in paragraphs if "conservative" in p and "ceiling" in p]
+    assert not bad, bad
+
+
 @pytest.mark.parametrize(
     ("env_id", "arms"),
     [("Hopper-v5", [0.2, 0.65, 1.15]), ("Walker2d-v5", [0.2, 0.65, 1.15]), ("Ant-v5", [0.2 * 2**0.5, 0.4 * 2**0.5])],

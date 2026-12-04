@@ -745,3 +745,118 @@
   line: 79
   snippet: 'ctrlrange="-1.0 1.0" joint="ankle_3" gear="150"'
   url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/ant.xml#L79
+# Added 2026-12-04 (spring/gravity terminal, pitch window, Ant reset).
+- id: hopper.terminate_when_unhealthy
+  package: gymnasium
+  path: envs/mujoco/hopper_v5.py
+  line: 171
+  snippet: 'terminate_when_unhealthy: bool = True'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/hopper_v5.py#L171
+- id: hopper.healthy_angle_range
+  package: gymnasium
+  path: envs/mujoco/hopper_v5.py
+  line: 174
+  snippet: 'healthy_angle_range: tuple[float, float] = (-0.2, 0.2)'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/hopper_v5.py#L174
+- id: hopper.reset_noise_scale
+  package: gymnasium
+  path: envs/mujoco/hopper_v5.py
+  line: 175
+  snippet: 'reset_noise_scale: float = 5e-3'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/hopper_v5.py#L175
+- id: hopper.healthy_angle
+  package: gymnasium
+  path: envs/mujoco/hopper_v5.py
+  line: 267
+  snippet: 'healthy_angle = min_angle < angle < max_angle'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/hopper_v5.py#L267
+- id: hopper.terminated
+  package: gymnasium
+  path: envs/mujoco/hopper_v5.py
+  line: 291
+  snippet: 'terminated = (not self.is_healthy) and self._terminate_when_unhealthy'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/hopper_v5.py#L291
+- id: walker2d.terminate_when_unhealthy
+  package: gymnasium
+  path: envs/mujoco/walker2d_v5.py
+  line: 180
+  snippet: 'terminate_when_unhealthy: bool = True'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/walker2d_v5.py#L180
+- id: walker2d.healthy_angle_range
+  package: gymnasium
+  path: envs/mujoco/walker2d_v5.py
+  line: 182
+  snippet: 'healthy_angle_range: tuple[float, float] = (-1.0, 1.0)'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/walker2d_v5.py#L182
+- id: walker2d.reset_noise_scale
+  package: gymnasium
+  path: envs/mujoco/walker2d_v5.py
+  line: 183
+  snippet: 'reset_noise_scale: float = 5e-3'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/walker2d_v5.py#L183
+- id: walker2d.healthy_angle
+  package: gymnasium
+  path: envs/mujoco/walker2d_v5.py
+  line: 269
+  snippet: 'healthy_angle = min_angle < angle < max_angle'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/walker2d_v5.py#L269
+- id: walker2d.terminated
+  package: gymnasium
+  path: envs/mujoco/walker2d_v5.py
+  line: 292
+  snippet: 'terminated = (not self.is_healthy) and self._terminate_when_unhealthy'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/walker2d_v5.py#L292
+- id: half_cheetah.xml.gravity
+  package: mujoco-xml
+  path: envs/mujoco/assets/half_cheetah.xml
+  line: 43
+  snippet: 'gravity="0 0 -9.81"'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/half_cheetah.xml#L43
+- id: mujoco_env.init_qpos
+  package: gymnasium
+  path: envs/mujoco/mujoco_env.py
+  line: 81
+  snippet: 'self.init_qpos = self.data.qpos.ravel().copy()'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/mujoco_env.py#L81
+- id: ant.reset_noise_scale
+  package: gymnasium
+  path: envs/mujoco/ant_v5.py
+  line: 241
+  snippet: 'reset_noise_scale: float = 0.1'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/ant_v5.py#L241
+- id: ant.reset_qpos
+  package: gymnasium
+  path: envs/mujoco/ant_v5.py
+  line: 410
+  snippet: 'qpos = self.init_qpos + self.np_random.uniform('
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/ant_v5.py#L410
+- id: ant.xml.ankle2_joint
+  package: mujoco-xml
+  path: envs/mujoco/assets/ant.xml
+  line: 42
+  snippet: 'name="ankle_2" pos="0.0 0.0 0.0" range="-70 -30"'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/ant.xml#L42
+- id: ant.xml.ankle3_joint
+  package: mujoco-xml
+  path: envs/mujoco/assets/ant.xml
+  line: 53
+  snippet: 'name="ankle_3" pos="0.0 0.0 0.0" range="-70 -30"'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/ant.xml#L53
+- id: ant.xml.ankle4_joint
+  package: mujoco-xml
+  path: envs/mujoco/assets/ant.xml
+  line: 64
+  snippet: 'name="ankle_4" pos="0.0 0.0 0.0" range="30 70"'
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/assets/ant.xml#L64
+- id: hopper.reset_qvel
+  package: gymnasium
+  path: envs/mujoco/hopper_v5.py
+  line: 329
+  snippet: 'qvel = self.init_qvel + self.np_random.uniform('
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/hopper_v5.py#L329
+- id: walker2d.reset_qvel
+  package: gymnasium
+  path: envs/mujoco/walker2d_v5.py
+  line: 329
+  snippet: 'qvel = self.init_qvel + self.np_random.uniform('
+  url: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/walker2d_v5.py#L329
