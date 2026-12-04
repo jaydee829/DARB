@@ -32,7 +32,7 @@ from darb.plots import (
     plot_shadow_kc,
     tracker_curves,
 )
-from darb.provenance import write_meta, write_table
+from darb.provenance import REPO_ROOT, write_meta, write_table
 from darb.runner import Job, Schedule, estimate_duration, parse_seeds, run_queue
 from darb.tracker_log import KINDS, VARIANTS, analytic_reference
 from darb.tracking import MLFLOW_DIR, get_or_create_experiment
@@ -94,7 +94,8 @@ class Study:
     def job_kwargs(self, arm: str, seed: int) -> dict[str, Any]:
         """``run_job`` arguments for one (arm, seed); the tracker and eval reuse the training env kwargs."""
         cfg = self.cfg
-        tracker = {"half_life": int(cfg["half_life"]), "analytic_csv": str(self.analytic_csv)}
+        # Repo-relative, so run.json settings still match after the checkout moves.
+        tracker = {"half_life": int(cfg["half_life"]), "analytic_csv": _repo_relative(self.analytic_csv)}
         evaluation = {"eval_every": int(cfg["eval_every"]), "eval_episodes": int(cfg["eval_episodes"])}
         for key in ("final_eval_episodes", "eval_seed_base"):
             if cfg.get(key) is not None:
@@ -146,6 +147,12 @@ def load_study(config_path: Path) -> Study:
         analytic_csv=base / cfg["analytic_csv"],
         mlflow_root=base / root if root is not None else None,
     )
+
+
+def _repo_relative(path: Path) -> str:
+    """``path`` relative to the repo root, or absolute if it lies outside the checkout."""
+    path = path.resolve()
+    return str(path.relative_to(REPO_ROOT)) if path.is_relative_to(REPO_ROOT) else str(path)
 
 
 def _norm(d: Any) -> Any:

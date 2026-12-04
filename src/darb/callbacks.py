@@ -15,7 +15,7 @@ from mujoco import mj_copyData  # ty: ignore[missing-module-member]  # native st
 from stable_baselines3.common.callbacks import BaseCallback
 from stable_baselines3.common.vec_env import DummyVecEnv
 
-from darb.provenance import _sha256
+from darb.provenance import REPO_ROOT, _sha256
 from darb.tracker_log import TrackerLog, analytic_reference, save_log, summarize
 from darb.tracking import write_or_warn
 from darb.training import component_env, make_env
@@ -47,7 +47,7 @@ class GradientTracker(BaseCallback):
         env_id: str,
         out_path: Path,
         half_life: int = 10_000,
-        analytic_csv: Path | None = None,
+        analytic_csv: Path | str | None = None,
         env_kwargs: Mapping[str, Any] | None = None,
         log_to_mlflow: bool = True,
     ) -> None:
@@ -57,7 +57,8 @@ class GradientTracker(BaseCallback):
             env_id: Gymnasium id of the training env; the shadows are built from it.
             out_path: Where the raw log (``.npz``) is written at the end of training.
             half_life: Half-life in pooled transitions for the decayed-max summaries.
-            analytic_csv: Spec-1 ``analytic_bounds.csv``; adds analytic-range ``k_c`` summaries when given.
+            analytic_csv: Spec-1 ``analytic_bounds.csv``; adds analytic-range ``k_c`` summaries when given. A relative
+                path is taken from the repo root, so stored run settings stay valid when the checkout moves.
             env_kwargs: ``gym.make`` kwargs, matching the training env's.
             log_to_mlflow: Log summaries to the active MLflow run at the end of each rollout.
         """
@@ -65,7 +66,7 @@ class GradientTracker(BaseCallback):
         self.env_id = env_id
         self.out_path = Path(out_path)
         self.half_life = half_life
-        self.analytic_csv = Path(analytic_csv) if analytic_csv is not None else None
+        self.analytic_csv = REPO_ROOT / analytic_csv if analytic_csv is not None else None
         self.env_kwargs = dict(env_kwargs or {})
         self.log_to_mlflow = log_to_mlflow
         self.analytic_ranges: dict[str, float] | None = None
