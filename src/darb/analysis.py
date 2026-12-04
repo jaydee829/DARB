@@ -35,8 +35,20 @@ def auc(steps: np.ndarray, returns: np.ndarray, budget: int) -> float:
     return float(np.trapezoid(returns, steps) / budget)
 
 
+def default_improved(default_curves: np.ndarray) -> bool:
+    """Whether the default arm's final IQM is above its step-0 IQM.
+
+    Steps to threshold is undefined for a task where it is not: the threshold then sits at or below the start, and
+    every seed would "reach" it at step 0.
+    """
+    return iqm(default_curves[:, -1]) > iqm(default_curves[:, 0])
+
+
 def threshold(default_curves: np.ndarray, fraction: float = THRESHOLD_FRACTION) -> float:
-    """Default arm's step-0 IQM plus ``fraction`` of its step-0 to final IQM gap (sign-agnostic)."""
+    """Default arm's step-0 IQM plus ``fraction`` of its step-0 to final IQM gap (sign-agnostic).
+
+    Only meaningful when ``default_improved`` holds.
+    """
     start, final = iqm(default_curves[:, 0]), iqm(default_curves[:, -1])
     return start + fraction * (final - start)
 
@@ -141,8 +153,15 @@ def paired_stratified_bootstrap_iqm_diff(
 
 
 def signed_rank(default: ArrayLike, arm: ArrayLike) -> tuple[float, float]:
-    """Wilcoxon signed-rank on per-seed paired differences: ``(statistic, p-value)``."""
-    res = stats.wilcoxon(np.asarray(arm, dtype=float) - np.asarray(default, dtype=float))
+    """Wilcoxon signed-rank on per-seed paired differences: ``(statistic, p-value)``.
+
+    All-zero differences (common for steps to threshold, whose values are eval steps) give ``(0.0, 1.0)``, scipy's
+    own answer, without its divide-by-zero warning.
+    """
+    diff = np.asarray(arm, dtype=float) - np.asarray(default, dtype=float)
+    if diff.size and not diff.any():
+        return 0.0, 1.0
+    res = stats.wilcoxon(diff)
     return float(res.statistic), float(res.pvalue)
 
 
@@ -185,6 +204,19 @@ def load_eval_curves(run_dirs: Sequence[Path]) -> tuple[np.ndarray, np.ndarray]:
     return steps_ref, np.stack(rows)
 
 
+_STT_KEYS = (
+    "steps_to_threshold_iqm",
+    "default_steps_to_threshold_iqm",
+    "n_reached",
+    "default_n_reached",
+    "steps_to_threshold_diff",
+    "steps_to_threshold_diff_low",
+    "steps_to_threshold_diff_high",
+    "steps_to_threshold_wilcoxon_stat",
+    "steps_to_threshold_wilcoxon_p",
+)
+
+
 def arm_comparison_rows(
     curves_by_arm: Mapping[str, np.ndarray],
     steps: np.ndarray,
@@ -194,9 +226,15 @@ def arm_comparison_rows(
     rng_seed: int = RNG_SEED,
     ci: float = CI,
 ) -> list[dict]:
-    """One row per non-default arm: AUC, final-return and steps-to-threshold comparisons against default."""
+    """One row per non-default arm: AUC, final-return and steps-to-threshold comparisons against default.
+
+    Steps-to-threshold columns are NaN, and ``default_not_improved`` is True, when the default arm's final IQM is
+    not above its step-0 IQM (see ``default_improved``). AUC and final return are unaffected.
+    """
     default_curves = np.asarray(curves_by_arm[default_arm], dtype=float)
+    improved = default_improved(default_curves)
     thr = threshold(default_curves)
+    nan = float("nan")
 
     def per_seed_auc(c: np.ndarray) -> np.ndarray:
         return np.array([auc(steps, row, budget) for row in c])
@@ -218,6 +256,24 @@ def arm_comparison_rows(
         dif, dif_lo, dif_hi = paired_bootstrap_iqm_diff(d_auc, a_auc, n_resamples, rng_seed, ci)
         fin, fin_lo, fin_hi = paired_bootstrap_iqm_diff(default_curves[:, -1], curves[:, -1], n_resamples, rng_seed, ci)
         w_stat, w_p = signed_rank(d_auc, a_auc)
+        if improved:
+            stt = {
+                "steps_to_threshold_iqm": iqm(a_stt),
+                "default_steps_to_threshold_iqm": iqm(d_stt),
+                "n_reached": a_reached,
+                "default_n_reached": d_reached,
+            }
+            pt, lo, hi = paired_bootstrap_iqm_diff(d_stt, a_stt, n_resamples, rng_seed, ci)
+            s_stat, s_p = signed_rank(d_stt, a_stt)
+            stt.update(
+                steps_to_threshold_diff=pt,
+                steps_to_threshold_diff_low=lo,
+                steps_to_threshold_diff_high=hi,
+                steps_to_threshold_wilcoxon_stat=s_stat,
+                steps_to_threshold_wilcoxon_p=s_p,
+            )
+        else:
+            stt = dict.fromkeys(_STT_KEYS, nan)
         rows.append(
             {
                 "arm": name,
@@ -237,10 +293,8 @@ def arm_comparison_rows(
                 "final_diff": fin,
                 "final_diff_low": fin_lo,
                 "final_diff_high": fin_hi,
-                "steps_to_threshold_iqm": iqm(a_stt),
-                "default_steps_to_threshold_iqm": iqm(d_stt),
-                "n_reached": a_reached,
-                "default_n_reached": d_reached,
+                **stt,
+                "default_not_improved": not improved,
                 "n_seeds": len(curves),
                 "default_n_seeds": len(default_curves),
                 "threshold": thr,

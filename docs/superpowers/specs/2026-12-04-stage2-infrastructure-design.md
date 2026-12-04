@@ -167,7 +167,12 @@ All definitions fixed here, before spec 3:
 - **Steps to threshold**: one rule for every task, so negative returns need no special case: threshold = default
   arm's step-0 IQM + 0.9 × (default arm's final IQM − its step-0 IQM). A seed's value is the first eval step at
   or above it. Seeds that never reach it are counted at the budget (conservative: understates the gap) and their
-  count is reported per arm. (Claude's call on the 90% and the step-0 anchor.)
+  count is reported per arm. (Claude's call on the 90% and the step-0 anchor.) Guard: when the default arm's
+  final IQM is at or below its step-0 IQM for a task, the threshold sits at or below the start and every seed would
+  "reach" it at step 0, so the measure is undefined for that task: its values are NaN and the comparison row sets
+  `default_not_improved`. AUC is unaffected. When defined, it gets the same paired bootstrap interval on the IQM
+  difference and the same Wilcoxon signed-rank as AUC. (Controller ruling 2026-12-04; the author confirms before
+  spec 3.)
 - **IQM**: `scipy.stats.trim_mean(x, 0.25)`.
 - **Bootstrap**: percentile intervals, 10,000 resamples, fixed RNG seed, numpy index resampling. Paired: one
   resample draws seed indices once and applies them to both arms, so the interval is on the IQM difference with

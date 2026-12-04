@@ -45,6 +45,11 @@ This file tracks work history and ticket references.
 - **Follow-on (2026-12-03): travel-limited joint ceilings (ADR-016)**: ceiling min(terminal, √(2αθ)); forward ranges Hopper ±400 → ±58.03, Walker2d ±2000 → ±232, Ant ±127.3 → ±13.31, HalfCheetah unchanged. Tightness drops K, k; new `dense_swing.csv` (diagnostic). ADR-014 K rule under revisit. Design `docs/superpowers/specs/2026-12-03-joint-travel-ceiling-design.md`, plan `docs/superpowers/plans/2026-12-03-joint-travel-ceiling.md`.
 - **Follow-on 2 (2026-12-04): spring/gravity ceilings and pitch window (ADR-017)**: terminal = (actuator + spring + gravity)/damping; rigid-stop reach kept with stated Ant violations (reset transient excluded, steady state ≤ 15.18 vs 14.58); pitch window on Hopper/Walker2d. Forward ranges Hopper ±58.03 → ±40.46, Walker2d ±232 → ±174.1, HalfCheetah ±44.71 → ±120.6 (old terminal was not a bound), Ant unchanged. Slow rollout validation added (Ant joint check xfail strict). Design `docs/superpowers/specs/2026-12-03-soft-stop-and-pitch-window-design.md`, plan `docs/superpowers/plans/2026-12-03-soft-stop-and-pitch-window.md`.
 
+### 2026-12-04 - OPEN: Confirm the steps-to-threshold guard before spec 3
+- **Status**: Open (author)
+- **Description**: Steps to threshold is now NaN for a task where the default arm's final IQM ≤ its step-0 IQM (`default_not_improved` in the comparison CSV); AUC unaffected. Confirm the guard, and whether step 0 should be excluded from hits (every arm shares the step-0 policy per seed), before spec 3 freezes the analysis.
+- **URL**: ADR-018, spec Analysis section, `src/darb/analysis.py` (`default_improved`, `arm_comparison_rows`), final review Important 4
+
 ### 2026-12-04 - OPEN: Analytic-bounds items parked for the next regeneration
 - **Status**: Open
 - **Description**: `_PITCH_WINDOW_ASSUMPTION` (notes) should name the damping of the moving dofs, as the doc now does; the windowed forward range could take `min(v_max, v_window + max|Δf|)` (inert on Hopper/Walker2d today). Both change CSV notes or a formula, so they wait for the next regeneration.

@@ -106,7 +106,9 @@ def test_arm_comparison_rows_columns():
         "arm", "auc_iqm", "auc_low", "auc_high", "default_auc_iqm", "auc_diff", "auc_diff_low", "auc_diff_high",
         "wilcoxon_stat", "wilcoxon_p", "spearman", "final_iqm", "default_final_iqm", "final_diff",
         "final_diff_low", "final_diff_high", "steps_to_threshold_iqm", "default_steps_to_threshold_iqm",
-        "n_reached", "default_n_reached", "n_seeds", "threshold",
+        "n_reached", "default_n_reached", "n_seeds", "threshold", "default_not_improved",
+        "steps_to_threshold_diff", "steps_to_threshold_diff_low", "steps_to_threshold_diff_high",
+        "steps_to_threshold_wilcoxon_stat", "steps_to_threshold_wilcoxon_p",
     }  # fmt: skip
     assert expected <= set(rows[0])
     assert rows[0]["n_seeds"] == 5
@@ -123,3 +125,41 @@ def test_paired_functions_reject_mismatched_inputs():
         an.arm_comparison_rows(
             {"default": np.zeros((5, 3)), "x": np.zeros((6, 3))}, np.array([0, 50, 100]), 100, "default"
         )
+
+
+def test_steps_to_threshold_undefined_when_default_does_not_improve():
+    steps = np.array([0, 50, 100])
+    # The untrained default stands and banks survive reward, then dips: final IQM below step-0 IQM.
+    default = np.array([[10.0, 6.0, 8.0]] * 5) + np.arange(5)[:, None] * 0.1
+    arm = default + 1.0
+    (row,) = an.arm_comparison_rows({"default": default, "arm": arm}, steps, 100, "default", 200, 0)
+    assert row["default_not_improved"] is True
+    for key in an._STT_KEYS:
+        assert np.isnan(row[key]), key
+    assert np.isfinite(row["auc_diff"]) and row["auc_diff"] == pytest.approx(1.0)
+
+
+def test_steps_to_threshold_paired_interval_and_signed_rank():
+    steps = np.array([0, 25, 50, 75, 100])
+    n = 9
+    jitter = np.random.default_rng(2).normal(0, 0.01, size=(n, 1))
+    # Default reaches the threshold at step 75 on every seed, the arm at step 25 on the first six and 50 on the rest.
+    default = np.tile([0.0, 2.0, 5.0, 9.5, 10.0], (n, 1)) + jitter
+    arm = np.tile([0.0, 9.5, 9.8, 10.0, 10.0], (n, 1)) + jitter
+    arm[6:, 1] = 5.0
+    (row,) = an.arm_comparison_rows({"default": default, "arm": arm}, steps, 100, "default", 500, 0)
+    assert row["default_not_improved"] is False
+    d_stt = np.full(n, 75.0)
+    a_stt = np.array([25.0] * 6 + [50.0] * 3)
+    want = an.paired_bootstrap_iqm_diff(d_stt, a_stt, 500, 0)
+    got = (row["steps_to_threshold_diff"], row["steps_to_threshold_diff_low"], row["steps_to_threshold_diff_high"])
+    assert got == pytest.approx(want)
+    assert row["steps_to_threshold_diff"] == pytest.approx(an.iqm(a_stt) - 75.0)
+    res = stats.wilcoxon(a_stt - d_stt)
+    assert row["steps_to_threshold_wilcoxon_stat"] == pytest.approx(res.statistic)
+    assert row["steps_to_threshold_wilcoxon_p"] == pytest.approx(res.pvalue)
+    assert row["n_reached"] == row["default_n_reached"] == n
+
+
+def test_signed_rank_all_zero_differences():
+    assert an.signed_rank(np.ones(4), np.ones(4)) == (0.0, 1.0)
