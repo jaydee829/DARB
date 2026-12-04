@@ -133,7 +133,7 @@ This file documents key architectural decisions, their context, and trade-offs.
 - Including touchdown impacts -> rejected: not controllable by the action; would collapse k_c.
 
 ### ADR-014: Analytic-arm K matched to default scale (2026-12-02)
-**Status:** Under revisit (2026-12-03): k_gym-matched K inherits loose spans; to be redecided on ADR-016 numbers (`dense_swing.csv`). Stays in force until then.
+**Status:** Under revisit (2026-12-03): k_gym-matched K inherits loose spans; to be redecided on ADR-016 numbers (`dense_swing.csv`). Stays in force until then. Deferred to stage-2 spec 3 (author, 2026-12-04); the author's min = −1 idea (dense minimum at −1 per step against survive) is the leading candidate.
 
 **Decision:**
 - K = Σ k_gym·range(f) over dense terms (stage-1 formula, analytic ranges). k_gym sets only the dense group's total scale vs the sparse term; within-dense ratios come from k_c alone. Held at default as a control so the analytic arm differs from the default arm only in within-dense balance (author ruling).
