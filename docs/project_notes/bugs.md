@@ -38,6 +38,12 @@ This file tracks project bugs, their root causes, solutions, and prevention stra
 - **Solution**: `[[tool.uv.index]]` with explicit `[tool.uv.sources]` for torch only (`pyproject.toml`).
 - **Prevention**: Pin alternative indexes to named packages.
 
+### 2026-12-04 - Parallel jobs race on a fresh MLflow SQLite store
+- **Issue**: First smoke `train` with 2 jobs: one job died with `duplicate column name` (`ALTER TABLE metrics ADD COLUMN step`).
+- **Root Cause**: Each spawned job found no `mlflow.db` and ran MLflow's schema migration at the same time.
+- **Solution**: The study's `train` command calls `get_or_create_experiment` in the parent before `run_queue` (`studies/stage2_smoke/run.py`).
+- **Prevention**: Always create the store and experiment before launching job processes; spec 3's runner must do the same.
+
 
 ## Usage Tips
 
