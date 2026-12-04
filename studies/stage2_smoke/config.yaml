@@ -1,0 +1,41 @@
+# Stage-2 smoke study (spec 2): Hopper-v5, default vs spec-1 analytic DARB weights, 2 paired seeds, smoke budget.
+# Paths are relative to this file. Spec 3's baseline study copies this layout.
+experiment: stage2_smoke
+env_id: Hopper-v5
+data_dir: data
+results_dir: results
+# MLflow store root; null means the repo-root mlflow/ shared by every study.
+mlflow_root: null
+# Spec-1 analytic bounds: the analytic arm's weights and the tracker's analytic reference.
+analytic_csv: ../analytic_gradients/results/analytic_bounds.csv
+
+# null trains on the env's own reward; analytic_raw_weight uses the task's dense raw_weight rows of analytic_csv
+# (Hopper: forward 0.993, ctrl 0.191); an inline {component: weight} mapping is also accepted.
+arms:
+  default: null
+  analytic: analytic_raw_weight
+seeds: [0, 1]
+
+# Two PPO rollouts of 2048 steps x 4 envs. Budgets must be whole rollouts (run_job enforces it), so the final eval
+# point sits exactly at the budget.
+total_timesteps: 16384
+n_envs: 4
+# SB3 PPO defaults.
+ppo_kwargs: {}
+env_kwargs: {}
+
+# Eval points at 0, 8192 and 16384 steps.
+eval_every: 8192
+eval_episodes: 3
+half_life: 10000
+
+jobs: 2
+torch_threads: 1
+poll_s: 5
+# Seconds per env step with the callbacks, from this study's timing command run alone (2026-12-04: 13.9 s for
+# 16,384 steps, results/timing.csv). Orders jobs and bounds start times until finished runs give an estimate.
+step_cost_s: 0.00085
+
+# Tracker figures: one arm (tracked dynamics depend on the policy) and one sparse-event variant (the stage-1 ruling).
+tracker_plot_arm: default
+tracker_plot_variant: exclude_sparse_events
