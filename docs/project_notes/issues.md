@@ -15,7 +15,7 @@ This file tracks work history and ticket references.
 <!-- Newest first. -->
 
 ### 2026-12-04 - STAGE2-003: Spec 2 infrastructure and smoke timings (for spec 3's budget pilot)
-- **Status**: Completed on branch `stage2/spec2-infrastructure` (PR pending)
+- **Status**: Completed on branch `stage2/spec2-infrastructure` (PR #3 https://github.com/jaydee829/DARB/pull/3)
 - **Description**: Passive gradient tracker, learning-curve eval, MLflow tracking, analysis, schedule-aware runner, Hopper smoke study (2 arms x 2 seeds x 16,384 steps, 4 envs).
 - **URL**: ADR-018, `docs/superpowers/specs/2026-12-04-stage2-infrastructure-design.md`, `docs/superpowers/plans/2026-12-04-stage2-infrastructure.md`, `studies/stage2_smoke/results/`
 - **Notes**: Callback overhead fraction 0.35 alone after the final-review fixes (14.63 s with vs 10.83 s without; before them 0.40, 0.36 and 0.41), measured at 16,384 steps only; likely grows with run length (per-rollout `summarize` over all rows). Per-run wall time 20.1–20.3 s with 2 jobs at once (before: 19.6–20.7 s; about 30% slower per step than alone). Step cost 0.00085 s/step alone. Whole smoke `all` took 1 min 46 s (both times).
@@ -27,7 +27,7 @@ This file tracks work history and ticket references.
 - **URL**: ADR-014 in `docs/project_notes/decisions.md`
 
 ### 2026-12-02 - STAGE2: Stage-2 structure agreed
-- **Status**: In progress (spec 1 done, PR #2 https://github.com/jaydee829/DARB/pull/2; spec 2 implemented on `stage2/spec2-infrastructure` 2026-12-04, smoke run committed, awaiting review/merge; spec 3 next)
+- **Status**: In progress (spec 1 done, PR #2 https://github.com/jaydee829/DARB/pull/2; spec 2 implemented on `stage2/spec2-infrastructure` 2026-12-04, smoke run committed, PR #3 https://github.com/jaydee829/DARB/pull/3; spec 3 next)
 - **Description**: Four specs in order: (1) analytic derivations, (2) MLflow + analysis + runner breaks + passive tracker, (3) baseline runs, (4) online DARB. See ADR-008 to ADR-012.
 - **URL**: `docs/project_notes/decisions.md`
 
