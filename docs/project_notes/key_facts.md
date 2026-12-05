@@ -14,6 +14,9 @@ This file tracks important project configuration, constants, and environment det
 - **Setup**: `uv sync`; tests `uv run pytest -q` (slow: `-m slow`); lint `uv run ruff check . && uv run ruff format src tests studies`; types `uv run ty check`.
 - **Study runner**: `uv run python studies/env_selection/run.py all --config studies/env_selection/config.yaml`.
 - **Analytic-gradient study (stage 2, spec 1)**: `uv run python studies/analytic_gradients/run.py all --config studies/analytic_gradients/config.yaml` (~10 min, CPU); results in `studies/analytic_gradients/results/` (`analytic_bounds.csv`, `tightness.csv`); derivations in `docs/analytic_gradients.md`.
+- **MLflow (stage 2, spec 2)**: single store `mlflow/mlflow.db` (+ `mlflow/artifacts/`) at the repo root, gitignored; one experiment per study. UI: `uv run mlflow ui --backend-store-uri sqlite:///mlflow/mlflow.db`. Create the store and experiment before launching parallel jobs (`bugs.md`).
+- **Smoke study (stage 2, spec 2)**: `uv run python studies/stage2_smoke/run.py all --config studies/stage2_smoke/config.yaml` (about 2 min; subcommands `train`, `analyze`, `timing`; STOP file `studies/stage2_smoke/data/STOP`); results in `studies/stage2_smoke/results/`.
+- **Raw tracker log**: `tracker.npz` per run, about 0.2 MB for a 16,384-step Hopper run (compressed); spec estimate about 6 GB across spec 3.
 
 ## Technology Stack
 - **Key Libraries**: gymnasium[mujoco] (v5 envs), highway-env 1.12.2, stable-baselines3, torch (CPU index), numpy, pandas, matplotlib.

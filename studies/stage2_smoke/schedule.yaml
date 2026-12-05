@@ -1,0 +1,9 @@
+# Smoke schedule: one window that is always open (start == end on every day crosses midnight into the next day,
+# so it covers all 24 h). Times must be quoted strings.
+default_jobs: 2
+windows:
+  - days: [mon, tue, wed, thu, fri, sat, sun]
+    start: "00:00"
+    end: "00:00"
+    max_jobs: 2
+    low_priority: false

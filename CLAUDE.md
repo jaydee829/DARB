@@ -28,6 +28,9 @@ Planned stages:
 - Env-selection study: `uv run python studies/env_selection/run.py all --config studies/env_selection/config.yaml`
   (or one subcommand: `probe-random`, `train-default`, `probe-trained`, `weights`, `train-arms`, `evaluate`,
   `figures`). Training beyond smoke size needs the code-review gate first.
+- Stage-2 smoke study (Hopper, 2 arms x 2 seeds, MLflow + tracker + eval):
+  `uv run python studies/stage2_smoke/run.py all --config studies/stage2_smoke/config.yaml` (or `train`, `analyze`,
+  `timing`). MLflow UI: `uv run mlflow ui --backend-store-uri sqlite:///mlflow/mlflow.db`.
 
 ## Layout
 

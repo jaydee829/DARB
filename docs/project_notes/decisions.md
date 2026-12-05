@@ -196,6 +196,32 @@ This file documents key architectural decisions, their context, and trade-offs.
 - Forward ranges: Hopper ±58.03 → ±40.46, Walker2d ±232 → ±174.1, HalfCheetah ±44.71 → ±120.6 (terminal now a bound, under the stated exclusions), Ant ±13.31 unchanged. ADR-014 stays under revisit.
 - Walker2d dof 8 rollout peak 109.16 against 110.71 (1.4% margin); x_velocity validation is weak (peaks 3–5 m/s against ranges 13–174). See `docs/analytic_gradients.md`.
 
+### ADR-018: Stage-2 infrastructure (2026-12-04)
+**Context:**
+- Spec 3 trains the baseline arms once and spec 4 reuses those seeds (ADR-008), so tracking, the passive tracker, evaluation, analysis and the runner had to exist and be fixed before any baseline run.
+
+**Decision:**
+- SB3 callbacks that read `info["darb_components"]` (`GradientTracker`, `LearningCurveEval`), not an env wrapper or post-hoc summaries: one place sees all vectorized envs, and spec 4's online update fits the same callback. Passivity is pinned by a test (same params with and without the callbacks).
+- Two per-step changes are tracked (author): consecutive Δf = f[t] − f[t−1] (what a black-box online DARB can observe) and action-driven Δf = f(s,a) − f(s,0) (what spec 1's bound measures, ADR-013), the latter from a shadow env per training env. Comparing them sizes the gap spec 4 inherits.
+- Shadow env copies the full MjData with `mj_copyData`, not a `mj_getState` spec: Ant's forward reward reads body `xpos`, which lags `qpos` by one `mj_step` and is in no `mj_getState` spec.
+- MLflow: one SQLite store (`mlflow/mlflow.db`, gitignored) for the whole repo, one experiment per study, one run per task/arm/seed. `run.json` and committed CSVs stay the record; MLflow is the index and live view. The store and experiment are created in the parent before jobs launch (fresh-store migration race, `bugs.md`).
+- `scipy` plus numpy reimplementations of the rliable definitions, not `rliable`: its newest release caps `arch < 8` and `arch` 7.2 fails to import under pandas 3 (checked 2026-12-04).
+- Percentile bootstrap (10,000 resamples, paired, stratified by task for aggregates), no BCa: with 15 seeds the IQM bootstrap distribution is lumpy and BCa's correction terms are noisy (author and Claude).
+- Headline efficiency measure is AUC of the eval curve (step 0 to budget, divided by budget); second measure is steps to threshold = default step-0 IQM + 0.9 × (default final IQM − step-0 IQM), unreached seeds counted at the budget. Evaluation includes a step-0 point (same policy per seed in every arm). Guard (controller ruling 2026-12-04, author to confirm before spec 3): when the default arm's final IQM ≤ its step-0 IQM for a task, steps to threshold is undefined there (NaN, `default_not_improved` = True); AUC is unaffected. Steps to threshold gets the same paired bootstrap interval and Wilcoxon signed-rank as AUC when defined.
+- The analytic reference (spec-1 ranges, max |Δf|, `k_c`) is read from `analytic_bounds.csv` at run start with its sha256 recorded; the raw log does not depend on it, so a spec-1 regeneration never forces a rerun.
+- Runner: no mid-run resume (author: finishing a run is fine); a job starts only if the schedule cap admits it over its estimated duration × 1.25; the `--jobs` override never beats a 0-job window; STOP file blocks new starts only.
+
+**Alternatives Considered:**
+- Recording wrapper inside each env -> rejected: each env sees only its own history, so pooling needs a central piece anyway.
+- Summaries only after training -> rejected: no live curves, and spec 4 needs the live computation, so it would be written twice.
+- `rliable` -> rejected (pandas 3 break above). BCa intervals -> rejected (above).
+
+**Consequences:**
+- Smoke callback overhead (tracker + eval + MLflow) was 0.35–0.41 of training time at 16,384 steps (0.35 after the final-review fixes). It likely grows with run length because each rollout's `summarize` recomputes over all rows so far (O(T²) total); to be measured at full length in spec 3's pilot, and an incremental summary may be needed.
+- The steps-to-threshold rule would degenerate to step 0 when the default arm's final IQM is at or below its step-0 IQM (seen at smoke size: the untrained Hopper policy stands and earns survive reward). The guard above makes it NaN instead; the author confirms the guard before spec 3 (OPEN item in `issues.md`).
+- Raw tracker logs are about 0.2 MB per 16,384-step Hopper run; spec 2 estimates about 6 GB across spec 3.
+- Links: spec `docs/superpowers/specs/2026-12-04-stage2-infrastructure-design.md`, plan `docs/superpowers/plans/2026-12-04-stage2-infrastructure.md`.
+
 ## Usage Tips
 
 - Check this file **before** proposing an architectural change. If the proposal

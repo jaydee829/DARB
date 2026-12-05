@@ -18,6 +18,8 @@ DEFAULT_PACKAGES = ("gymnasium", "mujoco", "stable-baselines3", "torch", "numpy"
 # Results are rewritten during a run, so they must not mark the tree dirty for the tables that follow.
 _DIRTY_PATHSPEC = (":(top)", ":(top,exclude,glob)studies/*/results/**")
 _PACKAGE_DIR = Path(__file__).resolve().parent
+# Checkout root (src/darb/ is two levels down).
+REPO_ROOT = _PACKAGE_DIR.parents[1]
 
 
 def _git(repo: Path, *args: str) -> str | None:
