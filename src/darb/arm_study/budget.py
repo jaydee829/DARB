@@ -70,6 +70,7 @@ def cmd_budget(study: Study, tasks: Sequence[str]) -> None:
                 step_costs.append(info["wall_time_s"] / info["total_timesteps"])
         row["budget"], row["capped"] = task_budget(conv, int(study.cfg["eval_every"]), study.budget_headroom, cap)
         row["pilot_timesteps"] = cap
-        row["step_cost_s"] = float(np.mean(step_costs))
+        row["step_cost_s_mean"] = float(np.mean(step_costs))
+        row["step_cost_s_max"] = float(np.max(step_costs))
         rows.append(row)
     study.table(pd.DataFrame(rows), "budgets")

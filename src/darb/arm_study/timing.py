@@ -52,6 +52,11 @@ def project_overhead(
     Returns:
         ``summary_s_total``, ``fit_intercept_s``, ``fit_slope_s_per_row`` and ``projected_overhead_frac``.
     """
+    if len(summary_rows) < 2:
+        raise ValueError(
+            f"need at least 2 summary timing samples to fit the overhead trend, got {len(summary_rows)}; "
+            "lengthen timing_timesteps to span more rollouts"
+        )
     slope, intercept = np.polyfit(summary_rows, summary_s, 1)
     total = float(np.sum(summary_s))
     other_per_step = (with_s - without_s - total) / measured_steps
@@ -65,6 +70,15 @@ def project_overhead(
         "fit_slope_s_per_row": float(slope),
         "projected_overhead_frac": (other_per_step * target_steps + projected_summary) / projected_without,
     }
+
+
+def project_peak_rss(with_mb: float, without_mb: float, measured_steps: int, target_steps: int) -> float:
+    """Projects the with-callbacks peak RSS to ``target_steps``.
+
+    Only the growth over the bare run is scaled: the tracker's buffers and the summary's transient arrays grow with
+    the number of rows, while the base process does not.
+    """
+    return without_mb + (with_mb - without_mb) * target_steps / measured_steps
 
 
 def _child_main(fn_name: str, kwargs: dict[str, Any], out_json: Path) -> None:
@@ -94,7 +108,8 @@ def _run_child(fn_name: str, kwargs: dict[str, Any], out_json: Path) -> dict[str
 
 
 def _time_task(study: Study, task: str) -> dict[str, Any]:
-    kwargs = study.job_kwargs(task, DEFAULT_ARM, 0)
+    seed = 0
+    kwargs = study.job_kwargs(task, DEFAULT_ARM, seed)
     steps = study.timing_timesteps(task)
     timing_dir = study.data / "timing" / task
     if timing_dir.exists():
@@ -130,14 +145,14 @@ def _time_task(study: Study, task: str) -> dict[str, Any]:
         steps,
         samples["rows"].to_numpy(float),
         samples["summary_s"].to_numpy(float),
-        int(kwargs["ppo_kwargs"].get("n_steps", 2048)),
+        study.rollout // n_envs,
         n_envs,
         study.budget(task),
     )
     return {
         "task": task,
         "arm": DEFAULT_ARM,
-        "seed": 0,
+        "seed": seed,
         "total_timesteps": steps,
         "n_envs": n_envs,
         "with_callbacks_s": with_s,
@@ -148,6 +163,9 @@ def _time_task(study: Study, task: str) -> dict[str, Any]:
         "over_limit": proj["projected_overhead_frac"] > study.overhead_limit,
         "peak_rss_mb": float(with_res["peak_rss_mb"]),
         "peak_rss_mb_without": float(without_res["peak_rss_mb"]),
+        "projected_peak_rss_mb": project_peak_rss(
+            float(with_res["peak_rss_mb"]), float(without_res["peak_rss_mb"]), steps, study.budget(task)
+        ),
     }
 
 
@@ -156,10 +174,12 @@ def cmd_timing(study: Study, tasks: Sequence[str]) -> None:
 
     Rows of tasks not in ``tasks`` are kept; the table follows the config's task order.
     """
-    new = {task: _time_task(study, task) for task in tasks}
     path = study.results / "timing.csv"
-    kept: dict[str, dict[str, Any]] = {}
-    if path.exists():
-        kept = {str(r["task"]): r for r in pd.read_csv(path).to_dict("records") if r["task"] not in new}
-    rows = [new.get(t) or kept[t] for t in study.tasks if t in new or t in kept]
-    study.table(pd.DataFrame(rows), "timing")
+    # Each task takes minutes to hours; writing after every task keeps finished rows if a later one fails.
+    for task in tasks:
+        new = _time_task(study, task)
+        prior = pd.read_csv(path).to_dict("records") if path.exists() else []
+        by_task = {str(r["task"]): r for r in prior if r["task"] != task}
+        by_task[task] = new
+        rows = [by_task[t] for t in study.tasks if t in by_task]
+        study.table(pd.DataFrame(rows), "timing")

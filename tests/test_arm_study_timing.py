@@ -4,10 +4,10 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import pytest
-from test_arm_study_config import write_cfg
+from arm_study_fakes import write_cfg
 
 from darb.arm_study import load_study, timing
-from darb.arm_study.timing import cmd_timing, project_overhead
+from darb.arm_study.timing import cmd_timing, project_overhead, project_peak_rss
 from darb.callbacks import SUMMARY_TIMING
 
 HOPPER, WALKER = "Hopper-v5", "Walker2d-v5"
@@ -51,4 +51,39 @@ def test_timing_keeps_other_tasks_rows(tmp_path, monkeypatch):
     assert hop.overhead_frac == pytest.approx(0.5)
     assert hop.peak_rss_mb == 900.0 and hop.peak_rss_mb_without == 800.0
     assert hop.projected_timesteps == study.budget(HOPPER)
+    assert hop.projected_peak_rss_mb == pytest.approx(
+        project_peak_rss(900.0, 800.0, hop.total_timesteps, hop.projected_timesteps)
+    )
     assert bool(hop.over_limit) == (hop.projected_overhead_frac > study.overhead_limit)
+
+
+def test_project_peak_rss_exact():
+    assert project_peak_rss(900.0, 600.0, 983_040, 2_990_080) == pytest.approx(600 + 300 * 2_990_080 / 983_040)
+
+
+def test_project_overhead_needs_two_samples():
+    with pytest.raises(ValueError, match="at least 2"):
+        project_overhead(15.0, 10.0, 32768, np.array([2048.0]), np.array([1e-3]), 2048, 4, 65536)
+
+
+def _fake_child(fail_on: str | None = None):
+    def fake_child(fn_name: str, kwargs: dict[str, Any], out_json: Path) -> dict[str, Any]:
+        if fail_on and fail_on in str(kwargs["out_dir"]):
+            raise RuntimeError("boom")
+        run_dir = Path(kwargs["out_dir"])
+        run_dir.mkdir(parents=True, exist_ok=True)
+        if fn_name == "run_job":
+            rows = 1024 * np.arange(1, 5)
+            pd.DataFrame({"rows": rows, "summary_s": 1e-6 * rows}).to_csv(run_dir / SUMMARY_TIMING, index=False)
+            return {"run_dir": str(run_dir), "wall_time_s": 15.0, "peak_rss_mb": 900.0}
+        return {"run_dir": str(run_dir), "wall_time_s": 10.0, "peak_rss_mb": 800.0}
+
+    return fake_child
+
+
+def test_timing_writes_after_each_task(tmp_path, monkeypatch):
+    study = load_study(write_cfg(tmp_path))
+    monkeypatch.setattr(timing, "_run_child", _fake_child(fail_on=f"timing/{WALKER}"))
+    with pytest.raises(RuntimeError, match="boom"):
+        cmd_timing(study, [HOPPER, WALKER])
+    assert list(pd.read_csv(study.results / "timing.csv").task) == [HOPPER]

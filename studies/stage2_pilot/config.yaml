@@ -1,6 +1,13 @@
 # Stage-2 budget pilot (spec 3): four MuJoCo tasks, default vs spec-1 analytic DARB weights, 3 paired seeds, one fixed
 # provisional budget. Its results/budgets.csv sets the baseline's per-task budgets by hand.
-# Paths are relative to this file. Run with `uv run python -m darb.arm_study all --config <this file>`.
+# Paths are relative to this file. Run the commands (`uv run python -m darb.arm_study <command> --config <this file>`)
+# in this order, not `all`:
+#   1. `timing`, alone (concurrent jobs would distort the overhead and memory measurements).
+#   2. Set each task's step_cost_s from results/timing.csv: with-callbacks seconds per step x
+#      (1 + projected_overhead_frac - overhead_frac) x a concurrency factor of 2 (7 jobs on 4 physical cores).
+#   3. `train` with --schedule. Start on a Friday 17:00 so a 2x estimate error stays inside the 61 h full-use span.
+#   4. `budget`.
+#   5. `analyze`, alone.
 experiment: stage2_pilot
 data_dir: data
 results_dir: results
@@ -48,8 +55,8 @@ extra_block_width: 0.25
 jobs: 7
 torch_threads: 1
 poll_s: 30
-# Placeholder fallback for the runner's start-time bound. Replace it from timing.csv (with-callbacks seconds per
-# step, scaled for the configured concurrency) before the pilot starts; once runs finish, their wall times take over.
+# Placeholder fallback for the runner's start-time bound. Replace it per task from timing.csv (procedure in the header)
+# before the pilot starts; once runs finish, their wall times take over.
 step_cost_s: 0.002
 
 # Tracker figures: one arm (tracked dynamics depend on the policy) and one sparse-event variant (the stage-1 ruling).

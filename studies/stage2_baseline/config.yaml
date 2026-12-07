@@ -1,6 +1,13 @@
 # Stage-2 baseline (spec 3): the pilot's settings with 15 paired seeds and per-task budgets copied by hand from
 # studies/stage2_pilot/results/budgets.csv. Everything else is shared with the pilot and frozen.
-# Paths are relative to this file. Run with `uv run python -m darb.arm_study all --config <this file>`.
+# Paths are relative to this file. Run the commands (`uv run python -m darb.arm_study <command> --config <this file>`)
+# in this order, not `all`:
+#   1. `timing`, alone, once.
+#   2. Set each task's step_cost_s from results/timing.csv: with-callbacks seconds per step x
+#      (1 + projected_overhead_frac - overhead_frac) x a concurrency factor of 2 (7 jobs on 4 physical cores).
+#   3. `train --seeds 0-4`, then `5-9`, then `10-14`, each block started on a Friday 17:00 so a 2x estimate error stays
+#      inside the 61 h full-use span.
+#   4. `analyze`, alone, after the blocks.
 experiment: stage2_baseline
 data_dir: data
 results_dir: results
@@ -18,7 +25,7 @@ arms:
 seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
 
 # PLACEHOLDERS: loading refuses null budgets. Copy each task's budget from studies/stage2_pilot/results/budgets.csv by
-# hand (a multiple of eval_every), and set per-task step_cost_s from the same file.
+# hand (a multiple of eval_every), and set per-task step_cost_s from timing.csv (see the header); budgets.csv's step_cost_s_mean/_max are a cross-check.
 tasks:
   Hopper-v5:
     total_timesteps: null

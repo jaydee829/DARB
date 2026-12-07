@@ -63,7 +63,8 @@ def test_cmd_budget_writes_row(tmp_path):
     assert not row["capped"]
     assert row["default_n_improved"] == 3
     assert row["pilot_timesteps"] == 163_840
-    assert row["step_cost_s"] == pytest.approx(2.0 / 163_840)
+    assert row["step_cost_s_mean"] == pytest.approx(2.0 / 163_840)
+    assert row["step_cost_s_max"] == pytest.approx(2.0 / 163_840)
 
 
 def test_cmd_budget_refuses_stale_run(tmp_path):
@@ -90,3 +91,15 @@ def test_cmd_budget_counts_never_improved_seed_at_pilot_length(tmp_path):
     assert row["analytic_n_improved"] == 3
     # The unimproved seed counts at the pilot length (163,840), pulling the 3-seed IQM above 81,920.
     assert row["default_convergence_iqm"] > 81_920
+
+
+def test_cmd_budget_step_cost_mean_and_max(tmp_path):
+    study = _study(tmp_path)
+    for arm in study.cfg["arms"]:
+        for seed in (100, 101, 102):
+            slow = (arm, seed) == ("analytic", 102)
+            fake_run(study, HOPPER, arm, seed, STEP_CURVE, wall_time_s=8.0 if slow else 2.0)
+    cmd_budget(study, [HOPPER])
+    row = pd.read_csv(study.results / "budgets.csv").iloc[0]
+    assert row["step_cost_s_max"] == pytest.approx(8.0 / 163_840)
+    assert row["step_cost_s_mean"] == pytest.approx((5 * 2.0 + 8.0) / 6 / 163_840)

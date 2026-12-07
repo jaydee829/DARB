@@ -56,6 +56,14 @@ def test_baseline_shares_pilot_settings(tmp_path):
     baseline, pilot = load_study(path), load_study(PILOT / "config.yaml")
     assert baseline.cfg["seeds"] == list(range(15))
     assert baseline.cfg["experiment"] == "stage2_baseline"
+    pilot_cfg = yaml.safe_load((PILOT / "config.yaml").read_text())
+    pilot_cfg["analytic_csv"] = cfg["analytic_csv"]
+    pilot_cfg["tasks"] = {t: {} for t in pilot_cfg["tasks"]}
+    cfg_shared = {**cfg, "tasks": {t: {} for t in cfg["tasks"]}}
+    skip = {"experiment", "seeds"}
+    assert {k: v for k, v in pilot_cfg.items() if k not in skip} == {
+        k: v for k, v in cfg_shared.items() if k not in skip
+    }
     own = {"out_dir", "experiment", "config_path"}
     for task in TASKS:
         for arm in pilot.cfg["arms"]:

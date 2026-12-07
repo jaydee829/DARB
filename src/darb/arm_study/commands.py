@@ -60,7 +60,7 @@ def cmd_train(
     if missing:
         names = ", ".join(f"{j.task}/{j.arm}/seed{j.seed}" for j in missing)
         why = "STOP file present" if stop.exists() else "job failed; see the log above"
-        raise SystemExit(f"[run.py] incomplete runs ({why}): {names}")
+        raise SystemExit(f"[arm_study] incomplete runs ({why}): {names}")
 
 
 def arm_run_dirs(study: Study, task: str) -> dict[str, list[Path]]:
