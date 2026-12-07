@@ -1,6 +1,6 @@
 # Stage 2, spec 3: budget pilot and baseline runs (design)
 
-Date: 2026-12-07. Status: draft for author approval. ADRs: 008 (spec split), 011 (seeds, budget, pairing),
+Date: 2026-12-07. Status: approved by the author 2026-12-07. ADRs: 008 (spec split), 011 (seeds, budget, pairing),
 012 (author's schedule), 014 (K), 018 (infrastructure).
 
 ## Intent
@@ -71,8 +71,8 @@ pilot") and measures the callbacks' overhead at full length (spec 2 measured it 
 - The `budget` command writes `budgets.csv` (task, per-arm IQM steps to convergence, budget, capped flag). The
   baseline config copies the numbers in by hand, so the frozen budgets sit in a reviewed file.
 - **Compute check:** after the pilot, Claude estimates the baseline's wall time from the pilot's per-step costs at
-  the planned concurrency and reports it with the budgets. If it does not fit the author's schedule in a reasonable
-  span, Claude stops and asks before the baseline (the author decides: fewer seeds per block, lower caps, or
+  the planned concurrency and reports it with the budgets. If it does not fit the schedule within a few days
+  (author, 2026-12-07), Claude stops and asks before the baseline (the author decides: fewer seeds per block, lower caps, or
   accept).
 
 ### Overhead (fixed)
@@ -122,6 +122,19 @@ pilot") and measures the callbacks' overhead at full length (spec 2 measured it 
 - New study folders: `studies/stage2_pilot/` and `studies/stage2_baseline/` (config, schedule, results;
   `data/` gitignored). MLflow experiments `stage2_pilot` and `stage2_baseline` in the repo store.
 - Name note: `darb.study` already holds stage-1 probe aggregation and is left alone.
+
+### Schedule (author, 2026-12-07; ADR-012)
+
+- Overnight (17:00-06:00) and weekends: full use of the machine. Weekdays 06:00-17:00: background only, as low-priority
+  jobs (the author uses the machine then).
+- Wall time: the baseline may take a few days; the pilot fits in a night or two.
+- Job caps (Claude's call): 7 jobs at full use (8 logical CPUs, one left for the OS and the runner), 2 low-priority
+  jobs in background windows. The timing runs record peak memory per job; if 7 jobs would not fit in the ~7 GB of
+  RAM at pilot or baseline length, the full-use cap drops to what fits, stated in the schedule file. Treating
+  weekends as full use reads "overnight" plus "work hours" as weekday work hours; the schedule file is the one place
+  to change that.
+- `studies/stage2_pilot/schedule.yaml` and `studies/stage2_baseline/schedule.yaml` encode this; runs never outstay a
+  window (spec-2 runner).
 
 ### Tracker settings (frozen)
 

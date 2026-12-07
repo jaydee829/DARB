@@ -11,6 +11,7 @@ This file tracks important project configuration, constants, and environment det
 
 ## Local Development
 - **OS / Runtime**: WSL2 Linux, 8 CPUs, ~7 GB RAM, CPU-only training; Python 3.12 via uv.
+- **Compute schedule (author, 2026-12-07)**: full use overnight (17:00-06:00) and weekends; weekdays 06:00-17:00 background only (low priority). Multi-day runs are fine.
 - **Setup**: `uv sync`; tests `uv run pytest -q` (slow: `-m slow`); lint `uv run ruff check . && uv run ruff format src tests studies`; types `uv run ty check`.
 - **Study runner**: `uv run python studies/env_selection/run.py all --config studies/env_selection/config.yaml`.
 - **Analytic-gradient study (stage 2, spec 1)**: `uv run python studies/analytic_gradients/run.py all --config studies/analytic_gradients/config.yaml` (~10 min, CPU); results in `studies/analytic_gradients/results/` (`analytic_bounds.csv`, `tightness.csv`); derivations in `docs/analytic_gradients.md`.
