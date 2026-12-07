@@ -199,7 +199,7 @@ All definitions fixed here, before spec 3:
   - Controllability gain error (`kc_error`): tracker-implied `k_c` minus analytic `k_c`; columns = kind of change,
     rows = range basis (analytic, observed), color = component, line style = statistic. Replaces the per-statistic
     shadow-convergence panels, whose 0–1 scale hid the differences.
-  - House style (author, 2026-12-07): plain-language labels with mathtext symbols, step axes from 0, shared bounds
+  - House style (author, 2026-12-07): plain-language labels with mathtext symbols, step axes from 0 (tracker figures from their first summary), shared bounds
     for panels of one metric, one legend centered below multi-panel figures, faint dashed grey grids, solid edges.
 
 ### Runner (`darb.runner`)

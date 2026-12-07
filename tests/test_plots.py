@@ -86,7 +86,7 @@ def test_learning_curves_one_line_per_arm_with_readable_labels():
 def test_df_vs_bound_panel_per_component_shared_bounds(curves):
     fig = plot_df_vs_bound(curves, {"a": 2.0, "b": 3.0}, "all", "T", half_life=10)
     assert len(fig.axes) == 2 and fig.axes[0].get_ylim() == fig.axes[1].get_ylim()
-    assert all(ax.get_xlim()[0] == 0 for ax in fig.axes)
+    assert all(ax.get_xlim()[0] == curves["steps"][0] for ax in fig.axes)
     ax = fig.axes[0]
     data = [ln for ln in ax.get_lines() if np.asarray(ln.get_xdata()).size > 2]
     assert len(data) == len(KINDS) * len(STATS)

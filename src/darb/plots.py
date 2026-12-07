@@ -1,7 +1,7 @@
 """Figures for arm comparisons and passive-tracker diagnostics (spec 2).
 
 Each function returns a matplotlib ``Figure``; the caller saves it with a sidecar. Figures follow one house style:
-plain-language labels, step axes from 0, shared bounds for panels of one metric, one legend below multi-panel
+plain-language labels, step axes from 0 (tracker figures from the first summary), shared bounds for panels of one metric, one legend below multi-panel
 figures, faint dashed grey grids.
 """
 
@@ -52,13 +52,13 @@ def _stat_label(stat: str, half_life: int | None) -> str:
     return text
 
 
-def _style(ax: Axes) -> None:
+def _style(ax: Axes, x0: float = 0.0) -> None:
     ax.grid(True, color="0.8", linestyle="--", linewidth=0.6)
     ax.set_axisbelow(True)
     for spine in ax.spines.values():
         spine.set(visible=True, color="black", linewidth=0.8)
     ax.xaxis.set_major_formatter(EngFormatter(sep=""))
-    ax.set_xlim(left=0)
+    ax.set_xlim(left=x0)
 
 
 def _reference(ax: Axes, y: float) -> None:
@@ -152,7 +152,7 @@ def plot_df_vs_bound(
                 y = _iqm_over_runs(curves[f"tracker/{kind}/{variant}/{stat}/{comp}"] / analytic_max_df[comp])
                 ax.plot(curves["steps"], y, color=colors[stat], linestyle=KIND_STYLES[kind])
         ax.set(title=label(comp, COMPONENT_LABELS), xlabel=STEPS_LABEL)
-        _style(ax)
+        _style(ax, curves["steps"][0])
     axes[0].set_ylabel(r"Tracked / Analytic Max $|\Delta f|$")
     fig.suptitle(f"{title}: Per-Step Reward Change vs Analytic Bound ({label(variant, VARIANT_LABELS)}, IQM)")
     handles = [Line2D([], [], color=colors[s], label=_stat_label(s, half_life)) for s in STATS]
@@ -187,7 +187,7 @@ def plot_kc_error(
                     y = _iqm_over_runs(curves[f"tracker/{kind}/{variant}/{stat}/{basis}/{comp}"]) - kc
                     ax.plot(curves["steps"], y, color=colors[comp], linestyle=STAT_STYLES[stat])
             ax.set_title(f"{label(kind, KIND_LABELS)} Change, {basis_label}")
-            _style(ax)
+            _style(ax, curves["steps"][0])
         axes[r, 0].set_ylabel(r"Tracked − Analytic $k_c$")
     for ax in axes[-1]:
         ax.set_xlabel(STEPS_LABEL)
