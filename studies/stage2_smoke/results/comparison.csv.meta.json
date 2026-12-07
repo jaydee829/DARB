@@ -3,10 +3,10 @@
   "config_sha256": "3fb35f53a7690949a3771b57db09bf5129539dddbd8e76d0ba287425d35e11f4",
   "file": "comparison.csv",
   "file_sha256": "33dfb1b562f6df2283f2a727e2c444ad60565254ce69fee42e96528098e09e51",
-  "git_dirty": true,
-  "git_sha": "ace1e9814194ded86deeff68078ed1c8776dd63c",
+  "git_dirty": false,
+  "git_sha": "4ade1ed77018365b657e48298651890e83e2ea4f",
   "python": "3.12.16",
-  "timestamp_utc": "2026-12-07T13:18:05+00:00",
+  "timestamp_utc": "2026-12-07T14:18:35+00:00",
   "versions": {
     "gymnasium": "1.4.0",
     "highway-env": "1.12.2",
