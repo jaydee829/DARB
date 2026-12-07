@@ -192,12 +192,15 @@ All definitions fixed here, before spec 3:
   negative or near-zero returns cause no division problem (Claude's call).
 - **Plots** (matplotlib, saved with `.meta.json` sidecars):
   - Learning curves: IQM of eval return vs steps per arm, with bootstrap bands.
-  - Shadow convergence: tracker `k_c` per statistic vs steps, IQM across seeds, with the analytic `k_c` as a
-    horizontal line.
-  - Gradient match: tracked action-driven max |Δf| over analytic max |Δf| per component vs steps (how close
-    training gets to the spec-1 bound, per task; like for like).
-  - Consecutive vs action-driven: ratio of the two tracked statistics (and of the `k_c` they imply) per component
-    vs steps, per task.
+  - Reward change vs bound (`df_vs_bound`): tracked |Δf| statistic over the analytic max |Δf|, one panel per dense
+    component, color = statistic, line style = action-driven or consecutive (how close training gets to the spec-1
+    bound, and how much the two kinds of change differ). Replaces the separate gradient-match and
+    consecutive-vs-action figures (author feedback 2026-12-07: fewer, denser panels).
+  - Controllability gain error (`kc_error`): tracker-implied `k_c` minus analytic `k_c`; columns = kind of change,
+    rows = range basis (analytic, observed), color = component, line style = statistic. Replaces the per-statistic
+    shadow-convergence panels, whose 0–1 scale hid the differences.
+  - House style (author, 2026-12-07): plain-language labels with mathtext symbols, step axes from 0, shared bounds
+    for panels of one metric, one legend centered below multi-panel figures, faint dashed grey grids, solid edges.
 
 ### Runner (`darb.runner`)
 

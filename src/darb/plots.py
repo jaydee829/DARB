@@ -1,6 +1,8 @@
 """Figures for arm comparisons and passive-tracker diagnostics (spec 2).
 
-Each function returns a matplotlib ``Figure``; the caller saves it with a sidecar.
+Each function returns a matplotlib ``Figure``; the caller saves it with a sidecar. Figures follow one house style:
+plain-language labels, step axes from 0, shared bounds for panels of one metric, one legend below multi-panel
+figures, faint dashed grey grids.
 """
 
 from collections.abc import Mapping, Sequence
@@ -9,10 +11,62 @@ from pathlib import Path
 import numpy as np
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
+from matplotlib.lines import Line2D
+from matplotlib.ticker import EngFormatter
+from matplotlib.typing import LineStyleType
 from scipy import stats
 
-from darb.analysis import curve_band
+from darb.analysis import CI, curve_band
 from darb.tracker_log import STATS, load_log, summarize
+
+COMPONENT_LABELS = {
+    "forward": "Forward Progress",
+    "ctrl": "Control Cost",
+    "survive": "Survival",
+    "contact": "Contact Cost",
+    "angle": "Pole Angle",
+    "position": "Cart Position",
+    "right_lane": "Right Lane",
+    "high_speed": "High Speed",
+    "collision": "Collision",
+}
+ARM_LABELS = {"default": "Default Weights", "analytic": "Analytic DARB"}
+STAT_LABELS = {"max": "Max", "p99": "99th Percentile", "p95": "95th Percentile", "decayed_max": "Decayed Max"}
+KIND_LABELS = {"action": "Action-Driven", "consecutive": "Consecutive"}
+VARIANT_LABELS = {"all": "All Steps", "exclude_sparse_events": "Sparse-Event Steps Excluded"}
+STAT_STYLES: dict[str, LineStyleType] = dict(zip(STATS, ("-", "--", ":", "-."), strict=True))
+KIND_STYLES: dict[str, LineStyleType] = {"action": "-", "consecutive": "--"}
+STEPS_LABEL = "Environment Steps"
+KINDS = ("action", "consecutive")
+
+
+def label(name: str, table: Mapping[str, str]) -> str:
+    """Display name for a config identifier, falling back to title case."""
+    return table.get(name, name.replace("_", " ").title())
+
+
+def _stat_label(stat: str, half_life: int | None) -> str:
+    text = label(stat, STAT_LABELS)
+    if stat == "decayed_max" and half_life is not None:
+        text += f" (Half-Life {EngFormatter(sep='')(half_life)} Steps)"
+    return text
+
+
+def _style(ax: Axes) -> None:
+    ax.grid(True, color="0.8", linestyle="--", linewidth=0.6)
+    ax.set_axisbelow(True)
+    for spine in ax.spines.values():
+        spine.set(visible=True, color="black", linewidth=0.8)
+    ax.xaxis.set_major_formatter(EngFormatter(sep=""))
+    ax.set_xlim(left=0)
+
+
+def _reference(ax: Axes, y: float) -> None:
+    ax.axhline(y, color="black", linestyle=(0, (1, 1.5)), linewidth=1.0, zorder=1.5)
+
+
+def _legend_below(fig: Figure, handles: list[Line2D]) -> None:
+    fig.legend(handles=handles, loc="outside lower center", ncols=min(len(handles), 4), frameon=False)
 
 
 def _iqm_over_runs(x: np.ndarray) -> np.ndarray:
@@ -27,21 +81,22 @@ def _iqm_over_runs(x: np.ndarray) -> np.ndarray:
 
 
 def plot_learning_curves(steps: np.ndarray, curves_by_arm: Mapping[str, np.ndarray], title: str) -> Figure:
-    """IQM eval return per arm with a bootstrap band.
+    """IQM evaluation return per arm with a percentile-bootstrap band.
 
     Args:
         steps: Eval steps, shape ``(P,)``.
         curves_by_arm: Arm name to returns of shape ``(n_seeds, P)``.
-        title: Axes title.
+        title: Axes title (the task).
     """
-    fig = Figure(figsize=(6, 4))
+    fig = Figure(figsize=(6, 4), layout="constrained")
     ax = fig.subplots()
     for arm, curves in curves_by_arm.items():
         mid, lo, hi = curve_band(curves)
-        ax.plot(steps, mid, label=arm)
-        ax.fill_between(steps, lo, hi, alpha=0.25)
-    ax.set(title=title, xlabel="env steps", ylabel="eval return (IQM)")
-    ax.legend()
+        (line,) = ax.plot(steps, mid, label=label(arm, ARM_LABELS))
+        ax.fill_between(steps, lo, hi, alpha=0.2, color=line.get_color(), linewidth=0)
+    ax.set(title=title, xlabel=STEPS_LABEL, ylabel=f"Evaluation Return (IQM, {CI:.0%} Bootstrap CI)")
+    _style(ax)
+    ax.legend(frameon=False)
     return fig
 
 
@@ -74,59 +129,70 @@ def tracker_curves(
     return out
 
 
-def _line(ax: Axes, steps: np.ndarray, y: np.ndarray, label: str, **kw) -> None:
-    ax.plot(steps, y, label=label, **kw)
+def plot_df_vs_bound(
+    curves: dict[str, np.ndarray],
+    analytic_max_df: Mapping[str, float],
+    variant: str,
+    title: str,
+    half_life: int | None = None,
+) -> Figure:
+    """Tracked per-step reward change over the analytic bound, one panel per dense component.
 
-
-def plot_shadow_kc(curves: dict[str, np.ndarray], analytic_kc: Mapping[str, float], kind: str, variant: str) -> Figure:
-    """Tracker-implied ``k_c`` per statistic (IQM across runs), with the analytic ``k_c`` dashed.
-
-    Uses the ``kc_analytic`` series (tracked statistic over the analytic range) when present, which is like for
-    like with the analytic ``k_c``; otherwise ``kc_observed``.
+    Color is the statistic, line style the kind of change (action-driven solid, consecutive dashed); 1 means the
+    tracked statistic reaches the spec-1 bound. IQM across runs.
     """
-    label = "kc_analytic" if any("/kc_analytic/" in k for k in curves) else "kc_observed"
-    fig = Figure(figsize=(12, 7), layout="constrained")
-    axes = fig.subplots(2, 2, sharex=True).ravel()
-    for ax, stat in zip(axes, STATS, strict=True):
-        for comp in analytic_kc:
-            _line(ax, curves["steps"], _iqm_over_runs(curves[f"tracker/{kind}/{variant}/{stat}/{label}/{comp}"]), comp)
-        for line, (comp, kc) in zip(list(ax.get_lines()), analytic_kc.items(), strict=True):
-            ax.axhline(kc, linestyle="--", color=line.get_color(), label=f"{comp} analytic")
-        ax.set(title=stat, xlabel="env steps", ylabel="k_c")
-    axes[0].legend()
-    fig.suptitle(f"{kind} / {variant}")
+    comps = list(analytic_max_df)
+    fig = Figure(figsize=(4.5 * len(comps), 4.2), layout="constrained")
+    axes = np.atleast_1d(fig.subplots(1, len(comps), sharex=True, sharey=True))
+    colors = {stat: f"C{i}" for i, stat in enumerate(STATS)}
+    for ax, comp in zip(axes, comps, strict=True):
+        _reference(ax, 1.0)
+        for kind in KINDS:
+            for stat in STATS:
+                y = _iqm_over_runs(curves[f"tracker/{kind}/{variant}/{stat}/{comp}"] / analytic_max_df[comp])
+                ax.plot(curves["steps"], y, color=colors[stat], linestyle=KIND_STYLES[kind])
+        ax.set(title=label(comp, COMPONENT_LABELS), xlabel=STEPS_LABEL)
+        _style(ax)
+    axes[0].set_ylabel(r"Tracked / Analytic Max $|\Delta f|$")
+    fig.suptitle(f"{title}: Per-Step Reward Change vs Analytic Bound ({label(variant, VARIANT_LABELS)}, IQM)")
+    handles = [Line2D([], [], color=colors[s], label=_stat_label(s, half_life)) for s in STATS]
+    handles += [Line2D([], [], color="0.3", linestyle=KIND_STYLES[k], label=label(k, KIND_LABELS)) for k in KINDS]
+    handles.append(Line2D([], [], color="black", linestyle=(0, (1, 1.5)), label="Analytic Bound"))
+    _legend_below(fig, handles)
     return fig
 
 
-def plot_gradient_match(curves: dict[str, np.ndarray], analytic_max_df: Mapping[str, float], variant: str) -> Figure:
-    """Tracked action-driven max |df| over the analytic max |df| per dense component; 1 is a tight bound."""
-    fig = Figure(figsize=(6, 4))
-    ax = fig.subplots()
-    for comp, bound in analytic_max_df.items():
-        _line(ax, curves["steps"], _iqm_over_runs(curves[f"tracker/action/{variant}/max/{comp}"] / bound), comp)
-    ax.axhline(1.0, linestyle="--", color="k")
-    ax.set(title=f"gradient match ({variant})", xlabel="env steps", ylabel="tracked max / analytic max")
-    ax.legend()
-    return fig
+def plot_kc_error(
+    curves: dict[str, np.ndarray],
+    analytic_kc: Mapping[str, float],
+    variant: str,
+    title: str,
+    half_life: int | None = None,
+) -> Figure:
+    """Tracker-implied ``k_c`` minus the analytic ``k_c``; columns are the kind of change, rows the range basis.
 
-
-def plot_consecutive_vs_action(curves: dict[str, np.ndarray], variant: str) -> Figure:
-    """Ratio consecutive over action-driven per statistic (top row) and of ``kc_observed`` (bottom row)."""
-    prefix = f"tracker/consecutive/{variant}/max/kc_observed/"
-    comps = [k.removeprefix(prefix) for k in curves if k.startswith(prefix)]
-    fig = Figure(figsize=(14, 6), layout="constrained")
-    axes = fig.subplots(2, len(STATS), sharex=True)
-    for col, stat in enumerate(STATS):
-        for row, mid in enumerate((f"{stat}", f"{stat}/kc_observed")):
-            ax = axes[row, col]
-            for comp in comps:
-                num = curves[f"tracker/consecutive/{variant}/{mid}/{comp}"]
-                den = curves[f"tracker/action/{variant}/{mid}/{comp}"]
-                with np.errstate(divide="ignore", invalid="ignore"):
-                    _line(ax, curves["steps"], _iqm_over_runs(num / den), comp)
-            ax.axhline(1.0, linestyle="--", color="k")
-            ax.set(
-                title=f"{stat}" + (" k_c observed" if row else ""), xlabel="env steps", ylabel="consecutive / action"
-            )
-    axes[0, 0].legend()
+    Color is the component, line style the statistic. The analytic-range row isolates the tracked change statistic;
+    the observed-range row also estimates the range, as a black-box method must. IQM across runs.
+    """
+    bases = [("kc_analytic", "Analytic Range"), ("kc_observed", "Observed Range")]
+    fig = Figure(figsize=(10, 7.5), layout="constrained")
+    axes = fig.subplots(len(bases), len(KINDS), sharex=True, sharey=True, squeeze=False)
+    colors = {comp: f"C{i}" for i, comp in enumerate(analytic_kc)}
+    for r, (basis, basis_label) in enumerate(bases):
+        for c, kind in enumerate(KINDS):
+            ax = axes[r, c]
+            _reference(ax, 0.0)
+            for comp, kc in analytic_kc.items():
+                for stat in STATS:
+                    y = _iqm_over_runs(curves[f"tracker/{kind}/{variant}/{stat}/{basis}/{comp}"]) - kc
+                    ax.plot(curves["steps"], y, color=colors[comp], linestyle=STAT_STYLES[stat])
+            ax.set_title(f"{label(kind, KIND_LABELS)} Change, {basis_label}")
+            _style(ax)
+        axes[r, 0].set_ylabel(r"Tracked − Analytic $k_c$")
+    for ax in axes[-1]:
+        ax.set_xlabel(STEPS_LABEL)
+    fig.suptitle(f"{title}: Tracker-Implied Controllability Gain Error ({label(variant, VARIANT_LABELS)}, IQM)")
+    handles = [Line2D([], [], color=colors[c], label=label(c, COMPONENT_LABELS)) for c in analytic_kc]
+    handles += [Line2D([], [], color="0.3", linestyle=STAT_STYLES[s], label=_stat_label(s, half_life)) for s in STATS]
+    _legend_below(fig, handles)
     return fig

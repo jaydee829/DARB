@@ -25,16 +25,10 @@ from matplotlib.figure import Figure
 
 from darb.analysis import arm_comparison_rows, load_eval_curves
 from darb.experiment import run_job
-from darb.plots import (
-    plot_consecutive_vs_action,
-    plot_gradient_match,
-    plot_learning_curves,
-    plot_shadow_kc,
-    tracker_curves,
-)
+from darb.plots import plot_df_vs_bound, plot_kc_error, plot_learning_curves, tracker_curves
 from darb.provenance import REPO_ROOT, write_meta, write_table
 from darb.runner import Job, Schedule, estimate_duration, parse_seeds, run_queue
-from darb.tracker_log import KINDS, VARIANTS, analytic_reference
+from darb.tracker_log import VARIANTS, analytic_reference
 from darb.tracking import MLFLOW_DIR, get_or_create_experiment
 from darb.training import RUN_INFO, train_ppo
 
@@ -261,10 +255,11 @@ def cmd_analyze(study: Study) -> None:
         every=rollout_rows,
     )
     variant = str(cfg["tracker_plot_variant"])
-    for kind in KINDS:
-        study.figure(plot_shadow_kc(tc, {c: v["k_c"] for c, v in ref.items()}, kind, variant), f"shadow_kc_{kind}")
-    study.figure(plot_gradient_match(tc, {c: v["max_abs_df"] for c, v in ref.items()}, variant), "gradient_match")
-    study.figure(plot_consecutive_vs_action(tc, variant), "consecutive_vs_action")
+    half_life = int(cfg["half_life"])
+    df_fig = plot_df_vs_bound(tc, {c: v["max_abs_df"] for c, v in ref.items()}, variant, study.env_id, half_life)
+    study.figure(df_fig, "df_vs_bound")
+    kc_fig = plot_kc_error(tc, {c: v["k_c"] for c, v in ref.items()}, variant, study.env_id, half_life)
+    study.figure(kc_fig, "kc_error")
 
 
 def cmd_timing(study: Study) -> None:
