@@ -1,2 +1,2 @@
-task,arm,seed,total_timesteps,n_envs,with_callbacks_s,without_s,overhead_frac
-Hopper-v5,default,0,16384,4,14.63109403,10.83372851,0.3505132621
+task,arm,seed,total_timesteps,n_envs,with_callbacks_s,without_s,overhead_frac,summary_s_total,fit_intercept_s,fit_slope_s_per_row,projected_overhead_frac,projected_timesteps,over_limit,peak_rss_mb,peak_rss_mb_without
+Hopper-v5,default,0,16384,4,19.46711371,20.99732797,-0.07287661827,0.029188174,0.005363678007,3.004690427e-06,-0.07287661827,16384,False,655.359375,576.953125
