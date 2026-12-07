@@ -10,7 +10,7 @@ import numpy as np
 import pandas as pd
 
 from darb.analysis import iqm, load_eval_curves, steps_to_convergence
-from darb.arm_study.config import Study
+from darb.arm_study.config import Study, check_run
 from darb.training import RUN_INFO
 
 # Float noise from dividing by the headroom must not push an exact multiple up a whole step.
@@ -57,6 +57,9 @@ def cmd_budget(study: Study, tasks: Sequence[str]) -> None:
         step_costs = []
         for arm in arms:
             dirs = [study.run_dir(task, arm, s) for s in seeds]
+            # A pilot made under other settings would freeze a budget that does not describe this config.
+            for d, seed in zip(dirs, seeds, strict=True):
+                check_run(d, study.job_kwargs(task, arm, seed))
             steps, curves = load_eval_curves(dirs)
             per_seed = [steps_to_convergence(steps, c, cap) for c in curves]
             conv[arm] = iqm(np.array([v for v, _ in per_seed]))

@@ -1,9 +1,12 @@
+import json
+
 import pandas as pd
 import pytest
 from arm_study_fakes import fake_run, write_cfg
 
-from darb.arm_study import load_study
+from darb.arm_study import StaleRunError, load_study
 from darb.arm_study.budget import cmd_budget, task_budget
+from darb.training import RUN_INFO
 
 HOPPER = "Hopper-v5"
 
@@ -22,6 +25,10 @@ def test_task_budget_capped():
 
 def test_task_budget_at_least_one_multiple():
     assert task_budget({"default": 0.0}, 40960, 0.8, 2_990_080) == (40_960, False)
+
+
+def test_task_budget_just_above_multiple_rounds_up():
+    assert task_budget({"default": 98_305}, 40960, 0.8, 2_990_080) == (163_840, False)
 
 
 def _study(tmp_path):
@@ -57,3 +64,29 @@ def test_cmd_budget_writes_row(tmp_path):
     assert row["default_n_improved"] == 3
     assert row["pilot_timesteps"] == 163_840
     assert row["step_cost_s"] == pytest.approx(2.0 / 163_840)
+
+
+def test_cmd_budget_refuses_stale_run(tmp_path):
+    study = _study(tmp_path)
+    for arm in study.cfg["arms"]:
+        for seed in (100, 101, 102):
+            fake_run(study, HOPPER, arm, seed, STEP_CURVE)
+    info = study.run_dir(HOPPER, "default", 100) / RUN_INFO
+    info.write_text(json.dumps({**json.loads(info.read_text()), "total_timesteps": 1}))
+    with pytest.raises(StaleRunError):
+        cmd_budget(study, [HOPPER])
+    assert not (study.results / "budgets.csv").exists()
+
+
+def test_cmd_budget_counts_never_improved_seed_at_pilot_length(tmp_path):
+    study = _study(tmp_path)
+    for arm in study.cfg["arms"]:
+        for seed in (100, 101, 102):
+            flat = [5.0, 4.0, 3.0, 2.0, 1.0]
+            fake_run(study, HOPPER, arm, seed, flat if (arm, seed) == ("default", 102) else STEP_CURVE)
+    cmd_budget(study, [HOPPER])
+    row = pd.read_csv(study.results / "budgets.csv").iloc[0]
+    assert row["default_n_improved"] == 2
+    assert row["analytic_n_improved"] == 3
+    # The unimproved seed counts at the pilot length (163,840), pulling the 3-seed IQM above 81,920.
+    assert row["default_convergence_iqm"] > 81_920
