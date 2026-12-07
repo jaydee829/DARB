@@ -14,21 +14,28 @@ This file tracks work history and ticket references.
 
 <!-- Newest first. -->
 
+### 2026-12-04 - STAGE2-003: Spec 2 infrastructure and smoke timings (for spec 3's budget pilot)
+- **Status**: Completed on branch `stage2/spec2-infrastructure` (PR #3 https://github.com/jaydee829/DARB/pull/3)
+- **Description**: Passive gradient tracker, learning-curve eval, MLflow tracking, analysis, schedule-aware runner, Hopper smoke study (2 arms x 2 seeds x 16,384 steps, 4 envs).
+- **URL**: ADR-018, `docs/superpowers/specs/2026-12-04-stage2-infrastructure-design.md`, `docs/superpowers/plans/2026-12-04-stage2-infrastructure.md`, `studies/stage2_smoke/results/`
+- **Notes**: Callback overhead fraction 0.35 alone after the final-review fixes (14.63 s with vs 10.83 s without; before them 0.40, 0.36 and 0.41), measured at 16,384 steps only; likely grows with run length (per-rollout `summarize` over all rows). Per-run wall time 20.1–20.3 s with 2 jobs at once (before: 19.6–20.7 s; about 30% slower per step than alone). Step cost 0.00085 s/step alone. Whole smoke `all` took 1 min 46 s (both times).
+- **Final-review fixes (2026-12-04)**: eval points now score the post-update policy (rollout start) and the final point always scores the saved model with `final_eval_episodes`; callback MLflow writes and the run end are lock-retried and non-fatal; runner projects running ends with the 1.25 margin and counts overruns throughout; tracker buffers preallocated; steps-to-threshold guard (`default_not_improved`) plus its paired interval and signed-rank. Smoke results regenerated: default final IQM 142.6 now exceeds its step-0 IQM, so steps to threshold is defined (threshold 140.9). The repo MLflow store keeps the 4 pre-fix `stage2_smoke` runs beside the 4 new ones (8 FINISHED). Report `.superpowers/sdd/2026-12-04-stage2-infrastructure/final-fix-report.md`. Spec 3's pilot must measure overhead at full length before committing compute. Smoke statistics (2 seeds) are plumbing checks only.
+
 ### 2026-12-02 - FUTURE: Ablation, K independent of k_gym
 - **Status**: Idea (not scheduled)
 - **Description**: Rerun the analytic and online DARB arms with a K that doesn't use the hand-tuned weights, e.g. the dissertation's max reward per type with each normalized term budgeted at 1. This changes the dense-vs-sparse balance, so it belongs with the sparse/dense direction (roadmap direction 5).
 - **URL**: ADR-014 in `docs/project_notes/decisions.md`
 
 ### 2026-12-02 - STAGE2: Stage-2 structure agreed
-- **Status**: In progress (spec 1 done, PR #2 https://github.com/jaydee829/DARB/pull/2; spec 2 next)
+- **Status**: In progress (spec 1 done, PR #2 https://github.com/jaydee829/DARB/pull/2; spec 2 implemented on `stage2/spec2-infrastructure` 2026-12-04, smoke run committed, PR #3 https://github.com/jaydee829/DARB/pull/3; spec 3 next)
 - **Description**: Four specs in order: (1) analytic derivations, (2) MLflow + analysis + runner breaks + passive tracker, (3) baseline runs, (4) online DARB. See ADR-008 to ADR-012.
 - **URL**: `docs/project_notes/decisions.md`
 
 ### 2026-12-02 - STAGE2-002: Adopt MLflow for training tracking
-- **Status**: Not started
+- **Status**: Implemented (2026-12-04, spec 2; smoke study logs 4 runs to `mlflow/mlflow.db`)
 - **Description**: Log training runs, configs, metrics and provenance to MLflow; current `.meta.json`/`run.json` sidecars were designed to map onto a tracker.
-- **URL**: N/A
-- **Notes**: Part of stage-2 spec 2 (ADR-008).
+- **URL**: ADR-018 in `docs/project_notes/decisions.md`, `src/darb/tracking.py`, `src/darb/experiment.py`, `studies/stage2_smoke/`
+- **Notes**: Part of stage-2 spec 2 (ADR-008). Create the store and experiment in the parent before launching jobs (`bugs.md`, 2026-12-04).
 
 ### 2026-12-02 - STAGE2-001: Human-verifiable analytic gradients for MuJoCo tasks
 - **Status**: Completed (2026-12-02; follow-ons 2026-12-03/04), merged to main via PR #2 (2026-12-04): https://github.com/jaydee829/DARB/pull/2
@@ -39,6 +46,11 @@ This file tracks work history and ticket references.
 - **Follow-on (2026-12-03): travel-limited joint ceilings (ADR-016)**: ceiling min(terminal, √(2αθ)); forward ranges Hopper ±400 → ±58.03, Walker2d ±2000 → ±232, Ant ±127.3 → ±13.31, HalfCheetah unchanged. Tightness drops K, k; new `dense_swing.csv` (diagnostic). ADR-014 K rule under revisit. Design `docs/superpowers/specs/2026-12-03-joint-travel-ceiling-design.md`, plan `docs/superpowers/plans/2026-12-03-joint-travel-ceiling.md`.
 - **Follow-on 2 (2026-12-04): spring/gravity ceilings and pitch window (ADR-017)**: terminal = (actuator + spring + gravity)/damping; rigid-stop reach kept with stated Ant violations (reset transient excluded, steady state ≤ 15.18 vs 14.58); pitch window on Hopper/Walker2d. Forward ranges Hopper ±58.03 → ±40.46, Walker2d ±232 → ±174.1, HalfCheetah ±44.71 → ±120.6 (old terminal was not a bound), Ant unchanged. Slow rollout validation added (Ant joint check xfail strict). Design `docs/superpowers/specs/2026-12-03-soft-stop-and-pitch-window-design.md`, plan `docs/superpowers/plans/2026-12-03-soft-stop-and-pitch-window.md`.
 
+### 2026-12-04 - Confirm the steps-to-threshold guard before spec 3
+- **Status**: Resolved 2026-12-07 (author): guard kept; steps to convergence (own best 3-point trailing mean, 0.9 of own gain) added on every task, so step 0 can no longer count as a hit there.
+- **Description**: Steps to threshold is now NaN for a task where the default arm's final IQM ≤ its step-0 IQM (`default_not_improved` in the comparison CSV); AUC unaffected. Confirm the guard, and whether step 0 should be excluded from hits (every arm shares the step-0 policy per seed), before spec 3 freezes the analysis.
+- **URL**: ADR-018, spec Analysis section, `src/darb/analysis.py` (`default_improved`, `arm_comparison_rows`), final review Important 4
+
 ### 2026-12-04 - OPEN: Analytic-bounds items parked for the next regeneration
 - **Status**: Open
 - **Description**: `_PITCH_WINDOW_ASSUMPTION` (notes) should name the damping of the moving dofs, as the doc now does; the windowed forward range could take `min(v_max, v_window + max|Δf|)` (inert on Hopper/Walker2d today). Both change CSV notes or a formula, so they wait for the next regeneration.
@@ -47,6 +59,7 @@ This file tracks work history and ticket references.
 ### 2026-12-02 - OPEN: Theory items for the author
 - **Status**: Open
 - **Description**: Check Chapter IV training logs for Position-subtask gains (wrapper gives k = (1.979, 0.021), not printed (1,1)); choose a k_c-spread threshold (report §7); possible vs reachable range for Eq. 15.
+- **Added 2026-12-04**: spec-1's `_OneStep` numerical check calls `set_state` (`mj_forward`), so on Ant its body `xpos` is consistent with `qpos`. In training, Gymnasium Ant's forward reward uses `xpos` lagged one substep (about 7e-3 gap in one sample; Hopper, Walker2d and HalfCheetah unaffected). Spec-1 code unchanged; the spec-2 shadow env copies full MjData and so matches training. **Decided 2026-12-07:** keep Gymnasium Ant-v5 as published (lagged `xpos` in the forward reward is the benchmark's behavior); no env or probe change, the small spec-1 probe gap stays documented.
 - **URL**: `docs/theory_check.md`, `studies/env_selection/report.md`
 
 ### 2026-12-02 - OPEN: Stage-1 deferred provenance gaps

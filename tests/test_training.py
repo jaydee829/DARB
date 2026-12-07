@@ -109,3 +109,9 @@ def test_stochastic_probe_policy_is_seeded_and_reproducible(hopper_run):
     np.testing.assert_array_equal(a, b)
     det = collect(component_env(make_env("Hopper-v5")), 300, 3, load_policy(hopper_run, deterministic=True)).f
     assert not np.array_equal(a, det)  # it really samples
+
+
+def test_train_ppo_records_wall_time(hopper_run):
+    import json
+
+    assert json.loads((hopper_run / "run.json").read_text())["wall_time_s"] > 0

@@ -10,13 +10,16 @@ import importlib
 import json
 import pickle
 import platform
-from collections.abc import Callable, Mapping
+import time
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
 import gymnasium as gym
 import numpy as np
 from stable_baselines3 import PPO
+from stable_baselines3.common.callbacks import BaseCallback, CallbackList
+from stable_baselines3.common.logger import Logger
 from stable_baselines3.common.vec_env import DummyVecEnv, VecNormalize
 
 from darb.adapters import prepare_env
@@ -85,6 +88,8 @@ def train_ppo(
     env_kwargs: Mapping[str, Any] | None = None,
     ppo_kwargs: Mapping[str, Any] | None = None,
     metadata: Mapping[str, Any] | None = None,
+    callbacks: Sequence[BaseCallback] | None = None,
+    sb3_logger: Logger | None = None,
 ) -> Path:
     """Trains PPO under ``VecNormalize`` and saves the model and normalization stats.
 
@@ -98,9 +103,11 @@ def train_ppo(
         env_kwargs: Passed to ``gym.make``; recorded so the yardstick env matches.
         ppo_kwargs: Extra ``PPO`` keyword arguments (hyperparameters). ``gamma`` is also used by VecNormalize.
         metadata: Extra JSON-serializable entries for ``run.json`` (e.g. a settings fingerprint, config hash).
+        callbacks: SB3 callbacks passed to ``learn`` (e.g. the passive gradient tracker).
+        sb3_logger: Replaces SB3's default logger (e.g. ``sb3_mlflow_logger()``) when given.
 
     Returns:
-        ``out_dir``.
+        ``out_dir``; ``run.json`` records ``wall_time_s``, the wall time of ``model.learn``.
     """
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -111,7 +118,11 @@ def train_ppo(
     # Reward normalization discounts with the same gamma as the learner, else its return scale is off.
     venv = VecNormalize(venv, norm_obs=True, norm_reward=True, gamma=ppo_kwargs.get("gamma", 0.99))
     model = PPO("MlpPolicy", venv, seed=seed, device="cpu", verbose=0, **ppo_kwargs)
-    model.learn(total_timesteps=total_timesteps)
+    if sb3_logger is not None:
+        model.set_logger(sb3_logger)
+    start = time.perf_counter()
+    model.learn(total_timesteps=total_timesteps, callback=CallbackList(list(callbacks)) if callbacks else None)
+    wall_time_s = time.perf_counter() - start
     model.save(out_dir / "model.zip")
     venv.save(str(out_dir / "vecnormalize.pkl"))
     sha, dirty = git_state()
@@ -121,6 +132,7 @@ def train_ppo(
         "seed": seed,
         "total_timesteps": total_timesteps,
         "n_envs": n_envs,
+        "wall_time_s": wall_time_s,
         "env_kwargs": env_kwargs,
         "ppo_kwargs": ppo_kwargs,
         "git_sha": sha,
