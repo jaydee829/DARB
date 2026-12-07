@@ -1,7 +1,7 @@
 """Figures for arm comparisons and passive-tracker diagnostics (spec 2).
 
 Each function returns a matplotlib ``Figure``; the caller saves it with a sidecar. Figures follow one house style:
-plain-language labels, step axes from 0 (tracker figures from the first summary), shared bounds for panels of one metric, one legend below multi-panel
+plain-language labels, step axes from 0 (tracker figures from the tick at or below the first summary), shared bounds for panels of one metric, one legend below multi-panel
 figures, faint dashed grey grids.
 """
 
@@ -58,7 +58,15 @@ def _style(ax: Axes, x0: float = 0.0) -> None:
     for spine in ax.spines.values():
         spine.set(visible=True, color="black", linewidth=0.8)
     ax.xaxis.set_major_formatter(EngFormatter(sep=""))
-    ax.set_xlim(left=x0)
+    # Start at the nearest major tick at or below the first data point, so the left edge is labeled; the tick
+    # spacing can change once the limit moves, so settle it.
+    left = x0
+    for _ in range(3):
+        ax.set_xlim(left=left)
+        below = [t for t in ax.get_xticks() if t <= x0]
+        if not below or below[-1] == left:
+            break
+        left = below[-1]
 
 
 def _reference(ax: Axes, y: float) -> None:
