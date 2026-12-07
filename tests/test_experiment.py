@@ -122,7 +122,8 @@ def test_smoke_study_end_to_end(tmp_path):
             "results_dir": str(tmp_path / "results"),
             "mlflow_root": str(tmp_path / "mlflow"),
             "analytic_csv": str(ANALYTIC_CSV),
-            "total_timesteps": 4096,
+            "tasks": {"Hopper-v5": {"total_timesteps": 4096}},
+            "tracker_plot_every": 2048,
             "ppo_kwargs": {"n_steps": 512},
             "eval_every": 2048,
             "eval_episodes": 1,
@@ -131,26 +132,28 @@ def test_smoke_study_end_to_end(tmp_path):
     )
     config = tmp_path / "config.yaml"
     config.write_text(yaml.safe_dump(cfg))
-    subprocess.run([sys.executable, str(SMOKE / "run.py"), "all", "--config", str(config)], check=True)
+    subprocess.run([sys.executable, "-m", "darb.arm_study", "all", "--config", str(config)], check=True)
 
     results = tmp_path / "results"
     outputs = [
         "comparison.csv",
+        "seed_blocks.csv",
         "timing.csv",
-        "learning_curves.png",
-        "shadow_kc_consecutive.png",
-        "shadow_kc_action.png",
-        "gradient_match.png",
-        "consecutive_vs_action.png",
+        "Hopper-v5/learning_curves.png",
+        "Hopper-v5/df_vs_bound.png",
+        "Hopper-v5/kc_error.png",
     ]
     for name in outputs:
         assert (results / name).is_file(), name
         assert (results / f"{name}.meta.json").is_file(), name
+    assert not (results / "aggregate.csv").exists()
     comparison = pd.read_csv(results / "comparison.csv")
     assert list(comparison["arm"]) == ["analytic"]
     assert set(comparison[["n_seeds", "default_n_seeds"]].iloc[0]) == {2}
     timing = pd.read_csv(results / "timing.csv")
-    assert {"with_callbacks_s", "without_s", "overhead_frac"} <= set(timing.columns)
+    assert {"with_callbacks_s", "without_s", "overhead_frac", "projected_overhead_frac", "peak_rss_mb"} <= set(
+        timing.columns
+    )
 
     client = MlflowClient(tracking_uri=tracking_uri(tmp_path / "mlflow"))
     exp = client.get_experiment_by_name(cfg["experiment"])
