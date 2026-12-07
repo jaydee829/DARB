@@ -59,7 +59,7 @@ This file tracks work history and ticket references.
 ### 2026-12-02 - OPEN: Theory items for the author
 - **Status**: Open
 - **Description**: Check Chapter IV training logs for Position-subtask gains (wrapper gives k = (1.979, 0.021), not printed (1,1)); choose a k_c-spread threshold (report §7); possible vs reachable range for Eq. 15.
-- **Added 2026-12-04**: spec-1's `_OneStep` numerical check calls `set_state` (`mj_forward`), so on Ant its body `xpos` is consistent with `qpos`. In training, Gymnasium Ant's forward reward uses `xpos` lagged one substep (about 7e-3 gap in one sample; Hopper, Walker2d and HalfCheetah unaffected). Spec-1 code unchanged; the spec-2 shadow env copies full MjData and so matches training.
+- **Added 2026-12-04**: spec-1's `_OneStep` numerical check calls `set_state` (`mj_forward`), so on Ant its body `xpos` is consistent with `qpos`. In training, Gymnasium Ant's forward reward uses `xpos` lagged one substep (about 7e-3 gap in one sample; Hopper, Walker2d and HalfCheetah unaffected). Spec-1 code unchanged; the spec-2 shadow env copies full MjData and so matches training. **Decided 2026-12-07:** keep Gymnasium Ant-v5 as published (lagged `xpos` in the forward reward is the benchmark's behavior); no env or probe change, the small spec-1 probe gap stays documented.
 - **URL**: `docs/theory_check.md`, `studies/env_selection/report.md`
 
 ### 2026-12-02 - OPEN: Stage-1 deferred provenance gaps
