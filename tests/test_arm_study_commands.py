@@ -3,8 +3,7 @@ from typing import Any
 import pandas as pd
 import pytest
 import yaml
-from arm_study_fakes import fake_run
-from test_arm_study_config import write_cfg
+from arm_study_fakes import fake_run, write_cfg
 
 from darb.arm_study import Study, commands, load_study
 from darb.arm_study.commands import arm_run_dirs, cmd_analyze, cmd_train

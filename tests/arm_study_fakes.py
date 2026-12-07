@@ -2,12 +2,41 @@
 
 import json
 from collections.abc import Sequence
+from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pandas as pd
+import yaml
 
 from darb.arm_study import SETTINGS_KEYS, Study
 from darb.training import RUN_INFO
+
+ROOT = Path(__file__).resolve().parents[1]
+ANALYTIC_CSV = ROOT / "studies/analytic_gradients/results/analytic_bounds.csv"
+
+
+def write_cfg(tmp_path: Path, **over: Any) -> Path:
+    cfg: dict[str, Any] = {
+        "experiment": "t",
+        "analytic_csv": str(ANALYTIC_CSV),
+        "arms": {"default": None, "analytic": "analytic_raw_weight"},
+        "seeds": [0, 1],
+        "n_envs": 4,
+        "ppo_kwargs": {"n_steps": 1024},
+        "eval_every": 8192,
+        "eval_episodes": 2,
+        "half_life": 10000,
+        "jobs": 1,
+        "step_cost_s": 0.001,
+        "tracker_plot_arm": "default",
+        "tracker_plot_variant": "all",
+        "tasks": {"Hopper-v5": {"total_timesteps": 16384}, "Walker2d-v5": {"total_timesteps": 32768}},
+    }
+    cfg.update(over)
+    path = tmp_path / "config.yaml"
+    path.write_text(yaml.safe_dump(cfg))
+    return path
 
 
 def fake_run(
