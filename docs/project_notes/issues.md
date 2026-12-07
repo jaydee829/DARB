@@ -14,6 +14,12 @@ This file tracks work history and ticket references.
 
 <!-- Newest first. -->
 
+### 2026-12-07 - STAGE2-004: Spec-3 baseline module, pilot and baseline configs ready
+- **Status**: Built on branch `stage2/spec3-baseline` (PR #4 https://github.com/jaydee829/DARB/pull/4); no pilot or baseline compute run yet
+- **Description**: `darb.arm_study` module built; `studies/stage2_pilot/` and `studies/stage2_baseline/` configs and schedules ready (author's 2026-12-07 schedule: 7 jobs overnight and weekends, 2 low-priority jobs weekdays 06:00-17:00).
+- **URL**: `docs/superpowers/specs/2026-12-07-stage2-baseline-design.md`, `tests/test_stage2_configs.py`
+- **Notes**: Baseline budgets and per-task `step_cost_s` are null placeholders until copied by hand from `studies/stage2_pilot/results/budgets.csv`; pilot `step_cost_s` 0.002 is a placeholder until `timing.csv` exists; 7-job cap drops if timing peak memory exceeds ~7 GB.
+
 ### 2026-12-04 - STAGE2-003: Spec 2 infrastructure and smoke timings (for spec 3's budget pilot)
 - **Status**: Completed on branch `stage2/spec2-infrastructure` (PR #3 https://github.com/jaydee829/DARB/pull/3)
 - **Description**: Passive gradient tracker, learning-curve eval, MLflow tracking, analysis, schedule-aware runner, Hopper smoke study (2 arms x 2 seeds x 16,384 steps, 4 envs).
