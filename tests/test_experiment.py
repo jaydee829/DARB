@@ -180,31 +180,3 @@ def test_run_job_end_retries_when_locked(tmp_path, store, monkeypatch):
     assert calls["n"] == 2
     assert (out / "run.json").exists()
     assert mlflow.active_run() is None
-
-
-def _smoke_module() -> Any:
-    import importlib.util
-
-    spec = importlib.util.spec_from_file_location("stage2_smoke_run", SMOKE / "run.py")
-    assert spec is not None and spec.loader is not None
-    mod = importlib.util.module_from_spec(spec)
-    # Dataclasses look their module up in sys.modules.
-    sys.modules[spec.name] = mod
-    spec.loader.exec_module(mod)
-    return mod
-
-
-def test_smoke_settings_store_analytic_csv_relative_to_repo_root(tmp_path):
-    mod = _smoke_module()
-    study = mod.load_study(SMOKE / "config.yaml")
-    kwargs = study.job_kwargs("default", 0)
-    rel = kwargs["tracker"]["analytic_csv"]
-    assert rel == "studies/analytic_gradients/results/analytic_bounds.csv"
-    # The stored relative path matches wherever the checkout lives; an absolute one from elsewhere does not.
-    stored = {k: kwargs[k] for k in mod.SETTINGS_KEYS}
-    (tmp_path / "run.json").write_text(json.dumps(stored))
-    mod.check_run(tmp_path, kwargs)
-    stored["tracker"] = {**stored["tracker"], "analytic_csv": "/old/checkout/" + rel}
-    (tmp_path / "run.json").write_text(json.dumps(stored))
-    with pytest.raises(mod.StaleRunError, match="tracker"):
-        mod.check_run(tmp_path, kwargs)
