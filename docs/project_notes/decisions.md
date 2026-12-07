@@ -133,7 +133,7 @@ This file documents key architectural decisions, their context, and trade-offs.
 - Including touchdown impacts -> rejected: not controllable by the action; would collapse k_c.
 
 ### ADR-014: Analytic-arm K matched to default scale (2026-12-02)
-**Status:** Under revisit (2026-12-03): k_gym-matched K inherits loose spans; to be redecided on ADR-016 numbers (`dense_swing.csv`). Stays in force until then. Deferred to stage-2 spec 3 (author, 2026-12-04); the author's min = −1 idea (dense minimum at −1 per step against survive) is the leading candidate.
+**Status:** Confirmed for stage-2 spec 3 (author, 2026-12-07): kept so the analytic arm has a similar dense-vs-survive scale to default; a survive-protecting K (a softer min = −1) is a possible later ablation, since min = −1 on the analytic bounds would shrink dense against survive 41× (Hopper), 175× (Walker2d), 24× (Ant). History: under revisit (2026-12-03): k_gym-matched K inherits loose spans; to be redecided on ADR-016 numbers (`dense_swing.csv`). Stays in force until then. Deferred to stage-2 spec 3 (author, 2026-12-04); the author's min = −1 idea (dense minimum at −1 per step against survive) is the leading candidate.
 
 **Decision:**
 - K = Σ k_gym·range(f) over dense terms (stage-1 formula, analytic ranges). k_gym sets only the dense group's total scale vs the sparse term; within-dense ratios come from k_c alone. Held at default as a control so the analytic arm differs from the default arm only in within-dense balance (author ruling).
@@ -143,6 +143,7 @@ This file documents key architectural decisions, their context, and trade-offs.
 
 **Consequences:**
 - Preserves the max possible dense reward, not the typical per-step reward; loose analytic ranges shift typical reward toward tighter terms (reported by the spec-1 tightness check).
+- On spec-1 numerical extremes the analytic arm's per-step dense minimum is more negative than default (Hopper −2.9 vs −2.3, Walker2d −4.8 vs −3.0, HalfCheetah −8.0 vs −3.6, Ant −10.8 vs −7.4), and Ant's best dense step drops from +3.5 to +1.8 (forward weight 0.52 vs 1.0); default minima are already below −1. Report alongside spec-3 results (2026-12-07).
 
 ### ADR-015: Spec-1 implementation rulings for the analytic bounds (2026-12-02)
 **Decision (controller rulings during execution; see docs/analytic_gradients.md):**
