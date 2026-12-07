@@ -34,7 +34,9 @@ def main(argv: Sequence[str] | None = None) -> None:
     args = parser.parse_args(argv)
     matplotlib.use("Agg")
     study = load_study(args.config)
-    tasks = [t.strip() for t in args.tasks.split(",") if t.strip()] if args.tasks else study.tasks
+    requested = [t.strip() for t in args.tasks.split(",") if t.strip()] if args.tasks else study.tasks
+    # dict.fromkeys drops repeats, which would otherwise queue a task's jobs twice.
+    tasks = list(dict.fromkeys(requested))
     unknown = [t for t in tasks if t not in study.tasks]
     if unknown:
         raise SystemExit(f"unknown task(s) {unknown}; the config has {study.tasks}")

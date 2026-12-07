@@ -45,7 +45,8 @@ Planned stages:
 
 - `src/darb/`: the reusable, tested package (DARB math, component wrappers and adapters, gradient probe, training,
   study aggregation, provenance).
-- `studies/<name>/`: one config + runner per study; `results/` (CSVs, figures, `.meta.json` sidecars) is
+- `studies/<name>/`: one config per study, plus a runner unless it is an arm-comparison study (a config of
+  `darb.arm_study`, no runner); `results/` (CSVs, figures, `.meta.json` sidecars) is
   committed, `data/` (probes, checkpoints) is gitignored and regenerable.
 
 ## Reference material (outside this repo, read-only)

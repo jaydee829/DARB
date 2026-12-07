@@ -18,3 +18,11 @@ def test_all_runs_train_analyze_timing_in_order(tmp_path, monkeypatch):
         monkeypatch.setattr(cli, f"cmd_{name}", lambda *a, _n=name, **k: calls.append(_n))
     cli.main(["all", "--config", str(write_cfg(tmp_path))])
     assert calls == ["train", "analyze", "timing"]
+
+
+def test_repeated_tasks_run_once_in_order(tmp_path, monkeypatch):
+    seen: list[list[str]] = []
+    monkeypatch.setattr(cli, "cmd_analyze", lambda study, tasks: seen.append(list(tasks)))
+    cfg = write_cfg(tmp_path)
+    cli.main(["analyze", "--config", str(cfg), "--tasks", "Walker2d-v5,Hopper-v5,Walker2d-v5"])
+    assert seen == [["Walker2d-v5", "Hopper-v5"]]
