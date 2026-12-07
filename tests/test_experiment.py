@@ -86,6 +86,15 @@ def test_run_job_creates_mlflow_run_and_artifacts(tmp_path, store):
     assert pd.read_csv(out / "eval.csv")["step"].max() == 256
 
 
+def test_run_job_writes_summary_timing(tmp_path, store):
+    out = Path(run_job(**_job(tmp_path, store)))
+
+    timing = pd.read_csv(out / "summary_timing.csv")
+    assert list(timing.columns) == ["rows", "summary_s"]
+    assert timing["rows"].tolist() == [64, 128]
+    assert (timing["summary_s"] > 0).all()
+
+
 def test_run_job_failure_marks_failed_and_leaves_no_out_dir(tmp_path, store):
     kwargs = _job(tmp_path, store, env_id="NoSuchEnv-v0")
     with pytest.raises(Exception, match="NoSuchEnv"):
