@@ -17,6 +17,7 @@ N_RESAMPLES = 10_000
 RNG_SEED = 0
 CI = 0.95
 THRESHOLD_FRACTION = 0.9
+CONVERGENCE_WINDOW = 3
 
 
 def iqm(x: ArrayLike) -> float:
@@ -58,6 +59,36 @@ def steps_to_threshold(steps: np.ndarray, curve: np.ndarray, thr: float, budget:
     hit = np.flatnonzero(np.asarray(curve) >= thr)
     if hit.size == 0:
         return float(budget), False
+    return float(steps[hit[0]]), True
+
+
+def rolling_mean(curve: np.ndarray, window: int = CONVERGENCE_WINDOW) -> np.ndarray:
+    """Trailing mean over the last ``window`` eval points; the first points average what exists so far."""
+    c = np.cumsum(np.asarray(curve, dtype=float))
+    out = c.copy()
+    out[window:] = c[window:] - c[:-window]
+    return out / np.minimum(np.arange(1, len(c) + 1), window)
+
+
+def steps_to_convergence(
+    steps: np.ndarray,
+    curve: np.ndarray,
+    budget: int,
+    fraction: float = THRESHOLD_FRACTION,
+    window: int = CONVERGENCE_WINDOW,
+) -> tuple[float, bool]:
+    """First eval step where a seed's rolling mean reaches ``fraction`` of its own step-0 to best-rolling gain.
+
+    Referenced to the run's own best rolling mean rather than its final value, so a curve that peaks and then sags
+    converges at the peak. Defined on every task, unlike steps to threshold, but rewards an early low plateau: read
+    it beside final return. A seed whose rolling mean never rises above its step-0 value counts at the budget and
+    is reported as not improved.
+    """
+    smooth = rolling_mean(curve, window)
+    gain = smooth.max() - smooth[0]
+    if gain <= 0:
+        return float(budget), False
+    hit = np.flatnonzero(smooth >= smooth[0] + fraction * gain)
     return float(steps[hit[0]]), True
 
 
@@ -217,6 +248,18 @@ _STT_KEYS = (
 )
 
 
+def _paired_rows(prefix: str, d: np.ndarray, a: np.ndarray, n_resamples: int, rng_seed: int, ci: float) -> dict:
+    pt, lo, hi = paired_bootstrap_iqm_diff(d, a, n_resamples, rng_seed, ci)
+    w_stat, w_p = signed_rank(d, a)
+    return {
+        f"{prefix}_diff": pt,
+        f"{prefix}_diff_low": lo,
+        f"{prefix}_diff_high": hi,
+        f"{prefix}_wilcoxon_stat": w_stat,
+        f"{prefix}_wilcoxon_p": w_p,
+    }
+
+
 def arm_comparison_rows(
     curves_by_arm: Mapping[str, np.ndarray],
     steps: np.ndarray,
@@ -226,10 +269,10 @@ def arm_comparison_rows(
     rng_seed: int = RNG_SEED,
     ci: float = CI,
 ) -> list[dict]:
-    """One row per non-default arm: AUC, final-return and steps-to-threshold comparisons against default.
+    """One row per non-default arm: AUC, final-return, steps-to-threshold and steps-to-convergence comparisons.
 
     Steps-to-threshold columns are NaN, and ``default_not_improved`` is True, when the default arm's final IQM is
-    not above its step-0 IQM (see ``default_improved``). AUC and final return are unaffected.
+    not above its step-0 IQM (see ``default_improved``). AUC, final return and steps to convergence are unaffected.
     """
     default_curves = np.asarray(curves_by_arm[default_arm], dtype=float)
     improved = default_improved(default_curves)
@@ -243,8 +286,13 @@ def arm_comparison_rows(
         out = [steps_to_threshold(steps, row, thr, budget) for row in c]
         return np.array([v for v, _ in out]), sum(hit for _, hit in out)
 
+    def per_seed_stc(c: np.ndarray) -> tuple[np.ndarray, int]:
+        out = [steps_to_convergence(steps, row, budget) for row in c]
+        return np.array([v for v, _ in out]), sum(ok for _, ok in out)
+
     d_auc = per_seed_auc(default_curves)
     d_stt, d_reached = per_seed_stt(default_curves)
+    d_stc, d_improved = per_seed_stc(default_curves)
     rows = []
     for name, raw in curves_by_arm.items():
         if name == default_arm:
@@ -252,6 +300,7 @@ def arm_comparison_rows(
         curves = np.asarray(raw, dtype=float)
         a_auc = per_seed_auc(curves)
         a_stt, a_reached = per_seed_stt(curves)
+        a_stc, a_improved = per_seed_stc(curves)
         auc_pt, auc_lo, auc_hi = bootstrap_iqm(a_auc, n_resamples, rng_seed, ci)
         dif, dif_lo, dif_hi = paired_bootstrap_iqm_diff(d_auc, a_auc, n_resamples, rng_seed, ci)
         fin, fin_lo, fin_hi = paired_bootstrap_iqm_diff(default_curves[:, -1], curves[:, -1], n_resamples, rng_seed, ci)
@@ -263,15 +312,7 @@ def arm_comparison_rows(
                 "n_reached": a_reached,
                 "default_n_reached": d_reached,
             }
-            pt, lo, hi = paired_bootstrap_iqm_diff(d_stt, a_stt, n_resamples, rng_seed, ci)
-            s_stat, s_p = signed_rank(d_stt, a_stt)
-            stt.update(
-                steps_to_threshold_diff=pt,
-                steps_to_threshold_diff_low=lo,
-                steps_to_threshold_diff_high=hi,
-                steps_to_threshold_wilcoxon_stat=s_stat,
-                steps_to_threshold_wilcoxon_p=s_p,
-            )
+            stt.update(_paired_rows("steps_to_threshold", d_stt, a_stt, n_resamples, rng_seed, ci))
         else:
             stt = dict.fromkeys(_STT_KEYS, nan)
         rows.append(
@@ -294,6 +335,11 @@ def arm_comparison_rows(
                 "final_diff_low": fin_lo,
                 "final_diff_high": fin_hi,
                 **stt,
+                "steps_to_convergence_iqm": iqm(a_stc),
+                "default_steps_to_convergence_iqm": iqm(d_stc),
+                "n_improved": a_improved,
+                "default_n_improved": d_improved,
+                **_paired_rows("steps_to_convergence", d_stc, a_stc, n_resamples, rng_seed, ci),
                 "default_not_improved": not improved,
                 "n_seeds": len(curves),
                 "default_n_seeds": len(default_curves),

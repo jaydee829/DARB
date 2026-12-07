@@ -171,8 +171,15 @@ All definitions fixed here, before spec 3:
   final IQM is at or below its step-0 IQM for a task, the threshold sits at or below the start and every seed would
   "reach" it at step 0, so the measure is undefined for that task: its values are NaN and the comparison row sets
   `default_not_improved`. AUC is unaffected. When defined, it gets the same paired bootstrap interval on the IQM
-  difference and the same Wilcoxon signed-rank as AUC. (Controller ruling 2026-12-04; the author confirms before
-  spec 3.)
+  difference and the same Wilcoxon signed-rank as AUC. (Controller ruling 2026-12-04; author confirmed 2026-12-07.)
+- **Steps to convergence** (author, 2026-12-07): reported on every task beside steps to threshold. Each seed's eval
+  curve is smoothed by a trailing mean over 3 eval points (the first points average what exists so far). The seed
+  converges at the first eval step where the smoothed curve reaches its step-0 value + 0.9 × (its best smoothed
+  value − its step-0 value). The reference is the run's own best smoothed value, not its final value, so a curve
+  that peaks and sags converges at the peak. A seed whose smoothed curve never rises above step 0 counts at the
+  budget and is reported as not improved (`n_improved` per arm; Claude's call, matching unreached seeds). It is
+  self-referenced, so an arm that plateaus early and low converges fastest: read it beside final return. Same
+  paired bootstrap interval and Wilcoxon signed-rank as AUC.
 - **IQM**: `scipy.stats.trim_mean(x, 0.25)`.
 - **Bootstrap**: percentile intervals, 10,000 resamples, fixed RNG seed, numpy index resampling. Paired: one
   resample draws seed indices once and applies them to both arms, so the interval is on the IQM difference with
