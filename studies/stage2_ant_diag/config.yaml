@@ -1,0 +1,53 @@
+# Diagnostic (author-approved 2026-12-08), not part of the pre-registered pilot or baseline: is Ant-v5's slow
+# learning under the pilot settings caused by n_envs = 4 (8,192-step rollouts, 4x fewer PPO updates per env step than
+# RL Zoo's single env)? Same as studies/stage2_pilot/config.yaml except n_envs 1, Ant only at 983,040 steps
+# (RL Zoo benchmark: PPO Ant-v3 1,327 +/- 452 at 1M), seed 100, jobs 2. Run: train, then compare eval.csv.
+experiment: stage2_ant_diag
+data_dir: data
+results_dir: results
+# MLflow store root; null means the repo-root mlflow/ shared by every study.
+mlflow_root: null
+# Spec-1 analytic bounds: the analytic arm's weights and the tracker's analytic reference.
+analytic_csv: ../analytic_gradients/results/analytic_bounds.csv
+
+# null trains on the env's own reward; analytic_raw_weight uses the task's dense raw_weight rows of analytic_csv
+# (e.g. Ant: forward 0.520, ctrl 0.593, contact 0.155); an inline {component: weight} mapping is also accepted.
+arms:
+  default: null
+  analytic: analytic_raw_weight
+# Pilot seeds are disjoint from the baseline's 0-14 so the budget decision never touches baseline data.
+seeds: [100]
+
+# One provisional budget for every task (73 eval intervals of 40,960 steps = 365 rollouts of 8,192 steps).
+tasks:
+  Ant-v5:
+    total_timesteps: 983040
+# Timing runs train a third of the budget (24 eval intervals) to measure overhead and peak memory per task.
+timing_timesteps: 983040
+n_envs: 1
+# SB3 PPO defaults (2048 steps x 4 envs = 8192-step rollouts).
+ppo_kwargs: {}
+
+# Eval points every 40,960 steps (5 rollouts).
+eval_every: 40960
+eval_episodes: 5
+final_eval_episodes: 30
+# About 12 rollouts of pooled transitions; only sets the diagnostic decayed max (raw logs keep every row).
+half_life: 100000
+
+# Budget rule and timing limits (see the spec's budget and timing sections).
+budget_headroom: 0.8
+overhead_limit: 0.5
+extra_block_width: 0.25
+
+jobs: 2
+torch_threads: 1
+poll_s: 30
+# Placeholder fallback for the runner's start-time bound. Replace it per task from timing.csv (procedure in the header)
+# before the pilot starts; once runs finish, their wall times take over.
+step_cost_s: 0.002
+
+# Tracker figures: one arm (tracked dynamics depend on the policy) and one sparse-event variant (the stage-1 ruling).
+tracker_plot_arm: default
+tracker_plot_variant: exclude_sparse_events
+tracker_plot_every: 40960
