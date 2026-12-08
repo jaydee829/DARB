@@ -78,9 +78,9 @@ def test_schedules():
     cases = [
         (datetime(2026, 12, 8, 10, 0), 1, (2, True)),
         (datetime(2026, 12, 11, 16, 59), 4, (2, True)),
-        (datetime(2026, 12, 8, 17, 0), 1, (7, False)),
-        (datetime(2026, 12, 7, 5, 59), 0, (7, False)),
-        (datetime(2026, 12, 12, 10, 0), 5, (7, False)),
+        (datetime(2026, 12, 8, 17, 0), 1, (4, False)),
+        (datetime(2026, 12, 7, 5, 59), 0, (4, False)),
+        (datetime(2026, 12, 12, 10, 0), 5, (4, False)),
     ]
     for when, weekday, cap in cases:
         assert when.weekday() == weekday

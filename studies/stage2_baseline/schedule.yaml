@@ -1,10 +1,10 @@
 # Author's schedule, 2026-12-07 (spec docs/superpowers/specs/2026-12-07-stage2-baseline-design.md, ADR-012):
 # overnight (17:00-06:00) and weekends at full use; weekdays 06:00-17:00 background only (2 low-priority jobs).
-# 7 jobs = 8 logical CPUs minus one for the OS and the runner. Machine: i7-8550U, 4 physical cores / 8 threads, ~7 GB
-# RAM, 2 GB swap. Judge the cap on timing.csv's projected_peak_rss_mb (the peak extrapolated to the full budget, since
-# tracker memory grows with rows) x 7 against ~7 GB, not on peak_rss_mb; drop default_jobs if 7 do not fit.
+# 4 jobs = one per physical core (author, 2026-12-07; i7-8550U, 4 cores / 8 threads, so 7 jobs would add only
+# hyperthreading's ~20-30%). WSL2 sees ~7.7 GB RAM, 2 GB swap. Check timing.csv's projected_peak_rss_mb (the peak
+# extrapolated to the full budget, since tracker memory grows with rows) x 4 against ~6.5 GB free.
 # Times must be quoted strings.
-default_jobs: 7
+default_jobs: 4
 windows:
   - days: [mon, tue, wed, thu, fri]
     start: "06:00"

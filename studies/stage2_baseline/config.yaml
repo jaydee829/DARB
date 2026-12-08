@@ -4,7 +4,7 @@
 # in this order, not `all`:
 #   1. `timing`, alone, once.
 #   2. Set each task's step_cost_s from results/timing.csv: with-callbacks seconds per step x
-#      (1 + projected_overhead_frac - overhead_frac) x a concurrency factor of 2 (7 jobs on 4 physical cores).
+#      (1 + projected_overhead_frac - overhead_frac) x a concurrency factor of 1.3 (4 jobs on 4 physical cores).
 #   3. `train --seeds 0-4`, then `5-9`, then `10-14`, each block started on a Friday 17:00 so a 2x estimate error stays
 #      inside the 61 h full-use span.
 #   4. `analyze`, alone, after the blocks.
@@ -53,7 +53,7 @@ budget_headroom: 0.8
 overhead_limit: 0.5
 extra_block_width: 0.25
 
-jobs: 7
+jobs: 4
 torch_threads: 1
 poll_s: 30
 # Fallback for the runner's start-time bound until runs finish; per-task step_cost_s under `tasks` (from
