@@ -204,6 +204,8 @@ class GradientTracker(BaseCallback):
             writer.writerows(self.summary_times)
         for shadow in self._shadows:
             shadow.close()
+        # The sorted series take ~0.3-0.4 GB at pilot length; jobs share RAM, so drop them once training ends.
+        self._summary = IncrementalSummary(self._names, self._kinds, self.half_life, self.analytic_ranges)
 
 
 class LearningCurveEval(BaseCallback):

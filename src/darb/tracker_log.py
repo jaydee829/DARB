@@ -261,7 +261,11 @@ class DecayedMaxFront:
     is never smaller (``pow`` is monotone at any practical half-life: neighbouring ages differ in weight by about
     ``ln 2 / half_life`` relative, far above one ulp) and rounded multiplication is monotone, so the later product
     is at least as large. The kept values are strictly decreasing in time, so on stationary data the front stays
-    small (about ``ln N`` entries for i.i.d. values).
+    small (about ``ln N`` entries for i.i.d. values); a steadily falling series keeps every entry (still exact).
+
+    Values must be non-negative (NaN allowed), as the tracker's absolute changes are: for negative values a later,
+    equal entry is not the larger product. An ``inf`` whose weight underflows to 0 (age beyond about
+    ``1075 * half_life``) gives NaN in the closed form but ``inf`` here; unreachable at the tracker's half-lives.
     """
 
     def __init__(self) -> None:

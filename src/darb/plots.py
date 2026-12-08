@@ -114,10 +114,11 @@ def tracker_curves(
     analytic_ranges: Mapping[str, float] | None,
     every: int,
 ) -> dict[str, np.ndarray]:
-    """Replays ``summarize`` at every ``every`` rows of each run's tracker log.
+    """Summarizes each run's tracker log at every ``every`` rows, as ``summarize`` would.
 
-    The replay uses one ``IncrementalSummary`` per log, which returns ``summarize``'s values bit for bit. Rows are per-env steps, so the returned ``steps`` are ``timestep0 + rows * n_envs`` and line up with eval
-    steps. The final row is always included.
+    The replay uses one ``IncrementalSummary`` per log, which returns ``summarize``'s values bit for bit. Rows are
+    per-env steps, so the returned ``steps`` are ``timestep0 + rows * n_envs`` and line up with eval steps. The final
+    row is always included.
 
     Returns:
         ``{"steps": (P,), <metric key>: (n_runs, P)}``.
