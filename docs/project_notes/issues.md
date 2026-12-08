@@ -14,6 +14,11 @@ This file tracks work history and ticket references.
 
 <!-- Newest first. -->
 
+### 2026-12-08 - STAGE2-007: Published PPO scores reproduce with plain SB3 (seed 0, 1M steps)
+- **Status**: Done; author to choose the baseline's Ant observation and HalfCheetah hyperparameters
+- **Description**: `studies/stage2_repro/` (no DARB code, RL Zoo `ppo.yml` settings): Ant-v5 default obs 259 +/- 264 (fails like our pipeline), Ant-v4 1,671 +/- 554, Ant-v5 with `include_cfrc_ext_in_observation=False` 1,172 +/- 750 (RL Zoo Ant-v3 1,327 +/- 452); HalfCheetah-v5 with RL Zoo tuned settings 6,754 +/- 1,020 (5,819 +/- 664).
+- **Notes**: Ant's failure is the v5 contact-force observation (78 extra nonzero dims; zeros in v3), not our pipeline or rollout size. HalfCheetah's gap is hyperparameters. One seed each; ~54-64 min per run at 4 jobs.
+
 ### 2026-12-08 - STAGE2-006: Pilot vs published PPO; Ant n_envs=1 diagnostic
 - **Status**: Awaiting author decision (keep SB3 defaults, adopt RL Zoo per-task PPO settings, or fix Ant's initial action noise only)
 - **Description**: Pilot default arm vs RL Zoo PPO at 1M: Hopper 2,604-3,717 (2,410), Walker2d 844-4,434 (3,479), HalfCheetah ~1,900 (5,819; analytic arm 5,100-5,700 at 3M), Ant 263-454 (1,327). Ant diagnostic (`studies/stage2_ant_diag/`, n_envs 1, seed 100, 983,040 steps): final default 143, analytic 85, both fall from the standing-still 1,000, so rollout size is not the cause.
