@@ -1,4 +1,4 @@
-# One-off for the pilot from 2026-12-08 01:45: the author allowed full use (4 jobs) through Tuesday 2026-12-08, so the
+# One-off for the pilot restarted 2026-12-08 06:31: the author allowed full use (4 jobs) through Tuesday 2026-12-08, so the
 # usual weekday background window is dropped for Tuesday only. Otherwise identical to schedule.yaml.
 # Times must be quoted strings.
 default_jobs: 4
