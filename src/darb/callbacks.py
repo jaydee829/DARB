@@ -17,7 +17,7 @@ from stable_baselines3.common.callbacks import BaseCallback
 from stable_baselines3.common.vec_env import DummyVecEnv
 
 from darb.provenance import REPO_ROOT, _sha256
-from darb.tracker_log import TrackerLog, analytic_reference, save_log, summarize
+from darb.tracker_log import IncrementalSummary, TrackerLog, analytic_reference, save_log
 from darb.tracking import write_or_warn
 from darb.training import component_env, make_env
 
@@ -43,7 +43,7 @@ class GradientTracker(BaseCallback):
 
     Attributes:
         log: The run's ``TrackerLog``, set at the end of training.
-        summary_times: ``(rows, seconds)`` per rollout whose summary ran, timing ``summarize`` alone.
+        summary_times: ``(rows, seconds)`` per rollout whose summary ran, timing the summary update alone.
     """
 
     def __init__(
@@ -87,6 +87,7 @@ class GradientTracker(BaseCallback):
         self._rows = 0
         self._rollout_start = 0
         self.summary_times: list[tuple[int, float]] = []
+        self._summary: IncrementalSummary
 
     def _init_callback(self) -> None:
         base = self.training_env.unwrapped
@@ -142,6 +143,7 @@ class GradientTracker(BaseCallback):
         self._allocate(-(-remaining // n) + slack)
         self._rollout_start = 0
         self.summary_times = []
+        self._summary = IncrementalSummary(self._names, self._kinds, self.half_life, self.analytic_ranges)
         if self.analytic_csv is not None and mlflow.active_run() is not None:
             sha = _sha256(self.analytic_csv)
             write_or_warn(lambda: mlflow.set_tag("analytic_csv_sha256", sha))
@@ -186,7 +188,7 @@ class GradientTracker(BaseCallback):
         if self.log_to_mlflow and mlflow.active_run() is not None:
             log = self._build_log()
             t0 = time.perf_counter()
-            metrics = summarize(log, rows, self.half_life, self.analytic_ranges, rollout_start=self._rollout_start)
+            metrics = self._summary.update(log, rows, rollout_start=self._rollout_start)
             self.summary_times.append((rows, time.perf_counter() - t0))
             step = self.num_timesteps
             write_or_warn(lambda: mlflow.log_metrics(metrics, step=step))

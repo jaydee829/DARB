@@ -17,7 +17,7 @@ from matplotlib.typing import LineStyleType
 from scipy import stats
 
 from darb.analysis import CI, curve_band
-from darb.tracker_log import STATS, load_log, summarize
+from darb.tracker_log import STATS, IncrementalSummary, load_log
 
 COMPONENT_LABELS = {
     "forward": "Forward Progress",
@@ -116,7 +116,7 @@ def tracker_curves(
 ) -> dict[str, np.ndarray]:
     """Replays ``summarize`` at every ``every`` rows of each run's tracker log.
 
-    Rows are per-env steps, so the returned ``steps`` are ``timestep0 + rows * n_envs`` and line up with eval
+    The replay uses one ``IncrementalSummary`` per log, which returns ``summarize``'s values bit for bit. Rows are per-env steps, so the returned ``steps`` are ``timestep0 + rows * n_envs`` and line up with eval
     steps. The final row is always included.
 
     Returns:
@@ -130,7 +130,10 @@ def tracker_curves(
     if any(lg.f.shape[:2] != (T, E) or lg.timestep0 != logs[0].timestep0 for lg in logs):
         raise ValueError("tracker logs must share length, env count and timestep0")
     rows = list(range(every, T, every)) + [T]
-    per_run = [[summarize(lg, r, half_life, analytic_ranges) for r in rows] for lg in logs]
+    per_run = []
+    for lg in logs:
+        inc = IncrementalSummary(lg.names, lg.kinds, half_life, analytic_ranges)
+        per_run.append([inc.update(lg, r) for r in rows])
     out: dict[str, np.ndarray] = {"steps": logs[0].timestep0 + np.array(rows) * E}
     for key in per_run[0][0]:
         out[key] = np.array([[pt[key] for pt in run] for run in per_run])

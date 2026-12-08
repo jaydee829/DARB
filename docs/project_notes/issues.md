@@ -14,6 +14,11 @@ This file tracks work history and ticket references.
 
 <!-- Newest first. -->
 
+### 2026-12-07 - STAGE2-005: Spec-3 gate 4, incremental tracker summaries
+- **Status**: Built on `stage2/spec3-baseline`; awaiting controller review, then pilot re-timing
+- **Description**: `IncrementalSummary` in `src/darb/tracker_log.py` replaces per-rollout `summarize` in `GradientTracker` and `plots.tracker_curves`; bit-for-bit equal to `summarize` (tests + Hopper/Ant pilot timing logs, 240 points, 0 mismatches).
+- **Notes**: Fitted summary slope fell from ~3.3e-6 to ~1-2e-7 s/row; extra RAM ~8 B x 4 x n components per pooled step (~290-380 MB at 2,990,080 steps).
+
 ### 2026-12-07 - STAGE2-004: Spec-3 baseline module, pilot and baseline configs ready
 - **Status**: Built on branch `stage2/spec3-baseline` (PR #4 https://github.com/jaydee829/DARB/pull/4); whole-branch review (gate 2) resolved 2026-12-07; PR #3 merged to main the same day. No pilot or baseline compute run yet
 - **Description**: `darb.arm_study` module built; `studies/stage2_pilot/` and `studies/stage2_baseline/` configs and schedules ready (author's 2026-12-07 schedule: 7 jobs overnight and weekends, 2 low-priority jobs weekdays 06:00-17:00).
