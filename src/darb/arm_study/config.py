@@ -59,15 +59,17 @@ class Study:
         """Training env steps of ``task``."""
         return int(self.cfg["tasks"][task]["total_timesteps"])
 
-    @property
-    def rollout(self) -> int:
-        """Env steps PPO collects per rollout, summed over the vectorized envs."""
-        return rollout_size(int(self.cfg["n_envs"]), dict(self.cfg.get("ppo_kwargs") or {}))
+    def ppo_kwargs(self, task: str) -> dict[str, Any]:
+        """PPO settings of ``task``: the study-level ``ppo_kwargs`` with the task's own keys taking precedence."""
+        return _task_ppo_kwargs(self.cfg, task)
 
-    @property
-    def tracker_plot_every(self) -> int:
-        """Row spacing of the tracker figures, in env steps; defaults to one rollout."""
-        return int(self.cfg.get("tracker_plot_every") or self.rollout)
+    def rollout(self, task: str) -> int:
+        """Env steps PPO collects per rollout of ``task``, summed over the vectorized envs."""
+        return rollout_size(int(self.cfg["n_envs"]), self.ppo_kwargs(task))
+
+    def tracker_plot_every(self, task: str) -> int:
+        """Row spacing of ``task``'s tracker figures, in env steps; defaults to one rollout."""
+        return int(self.cfg.get("tracker_plot_every") or self.rollout(task))
 
     @property
     def budget_headroom(self) -> float:
@@ -124,7 +126,7 @@ class Study:
             "out_dir": str(self.run_dir(task, arm, seed)),
             "experiment": str(cfg["experiment"]),
             "n_envs": int(cfg["n_envs"]),
-            "ppo_kwargs": dict(cfg.get("ppo_kwargs") or {}),
+            "ppo_kwargs": self.ppo_kwargs(task),
             "env_kwargs": dict(cfg["tasks"][task].get("env_kwargs") or {}),
             "tracker": tracker,
             "evaluation": evaluation,
@@ -159,18 +161,26 @@ def _validate(cfg: dict[str, Any]) -> None:
     if placeholders:
         raise ValueError(f"placeholder total_timesteps (null) for {placeholders}; set a budget before loading")
 
-    rollout = rollout_size(int(cfg["n_envs"]), dict(cfg.get("ppo_kwargs") or {}))
     eval_every = int(cfg["eval_every"])
-    # Evaluation and tracker rows are taken at rollout boundaries, so off-multiples would silently shift.
-    if eval_every <= 0 or eval_every % rollout:
-        raise ValueError(f"eval_every {eval_every} must be a positive multiple of the rollout ({rollout} steps)")
     plot_every = cfg.get("tracker_plot_every")
-    if plot_every is not None and (int(plot_every) <= 0 or int(plot_every) % rollout):
-        raise ValueError(f"tracker_plot_every {plot_every} must be a positive multiple of the rollout ({rollout})")
     for task, spec in cfg["tasks"].items():
+        rollout = rollout_size(int(cfg["n_envs"]), _task_ppo_kwargs(cfg, task))
+        # Evaluation and tracker rows are taken at rollout boundaries, so off-multiples would silently shift.
+        if eval_every <= 0 or eval_every % rollout:
+            raise ValueError(
+                f"{task}: eval_every {eval_every} must be a positive multiple of the rollout ({rollout} steps)"
+            )
+        if plot_every is not None and (int(plot_every) <= 0 or int(plot_every) % rollout):
+            raise ValueError(
+                f"{task}: tracker_plot_every {plot_every} must be a positive multiple of the rollout ({rollout})"
+            )
         budget = int(spec["total_timesteps"])
         if budget <= 0 or budget % eval_every:
             raise ValueError(f"{task}: total_timesteps {budget} must be a positive multiple of eval_every {eval_every}")
+
+
+def _task_ppo_kwargs(cfg: dict[str, Any], task: str) -> dict[str, Any]:
+    return {**(cfg.get("ppo_kwargs") or {}), **((cfg["tasks"][task] or {}).get("ppo_kwargs") or {})}
 
 
 def load_study(config_path: Path) -> Study:

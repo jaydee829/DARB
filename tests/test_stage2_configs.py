@@ -20,7 +20,7 @@ def test_pilot_config_values():
     assert study.cfg["seeds"] == [100, 101, 102]
     assert all(study.budget(t) == BUDGET for t in TASKS)
     assert all(study.timing_timesteps(t) == 983_040 for t in TASKS)
-    assert study.rollout == 8192
+    assert all(study.rollout(t) == 8192 for t in TASKS)
     expected = {
         "eval_every": 40960,
         "eval_episodes": 5,

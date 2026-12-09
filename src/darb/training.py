@@ -17,6 +17,7 @@ from typing import Any
 
 import gymnasium as gym
 import numpy as np
+import torch
 from stable_baselines3 import PPO
 from stable_baselines3.common.callbacks import BaseCallback, CallbackList
 from stable_baselines3.common.logger import Logger
@@ -78,6 +79,26 @@ def dense_names(env: gym.Env) -> list[str]:
     return [s.name for s in component_env(env).specs if s.kind == "dense"]
 
 
+def resolve_ppo_kwargs(ppo_kwargs: Mapping[str, Any]) -> dict[str, Any]:
+    """Returns ``ppo_kwargs`` ready for ``PPO``, with ``policy_kwargs.activation_fn`` given by torch.nn class name.
+
+    Configs and ``run.json`` hold settings as JSON, so the activation is named (e.g. ``"ReLU"``, as in RL Zoo's
+    ``nn.ReLU``) and only turned into the class here; the input is not modified.
+
+    Raises:
+        ValueError: If the name is not a torch.nn activation.
+    """
+    out = dict(ppo_kwargs)
+    policy = dict(out.get("policy_kwargs") or {})
+    name = policy.get("activation_fn")
+    if isinstance(name, str):
+        if name not in torch.nn.modules.activation.__all__:
+            raise ValueError(f"activation_fn {name!r} is not a torch.nn activation")
+        policy["activation_fn"] = getattr(torch.nn, name)
+        out["policy_kwargs"] = policy
+    return out
+
+
 def train_ppo(
     env_id: str,
     weights: Mapping[str, float] | None,
@@ -117,7 +138,7 @@ def train_ppo(
     venv = DummyVecEnv([lambda: make_env(env_id, w, **env_kwargs) for _ in range(n_envs)])
     # Reward normalization discounts with the same gamma as the learner, else its return scale is off.
     venv = VecNormalize(venv, norm_obs=True, norm_reward=True, gamma=ppo_kwargs.get("gamma", 0.99))
-    model = PPO("MlpPolicy", venv, seed=seed, device="cpu", verbose=0, **ppo_kwargs)
+    model = PPO("MlpPolicy", venv, seed=seed, device="cpu", verbose=0, **resolve_ppo_kwargs(ppo_kwargs))
     if sb3_logger is not None:
         model.set_logger(sb3_logger)
     start = time.perf_counter()

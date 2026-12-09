@@ -95,7 +95,7 @@ def _tracker_figures(study: Study, task: str, dirs: dict[str, list[Path]]) -> No
     cfg = study.cfg
     ref = analytic_reference(study.analytic_csv, task)
     # Tracker rows are per env step, so the plot spacing in env steps divides by the env count.
-    every = study.tracker_plot_every // int(cfg["n_envs"])
+    every = study.tracker_plot_every(task) // int(cfg["n_envs"])
     half_life = int(cfg["half_life"])
     tc = tracker_curves(
         [d / "tracker.npz" for d in dirs[cfg["tracker_plot_arm"]]],

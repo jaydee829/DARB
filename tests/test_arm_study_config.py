@@ -38,13 +38,13 @@ def test_budget_must_be_eval_multiple(tmp_path):
 
 
 def test_tracker_plot_every_must_be_whole_rollouts(tmp_path):
-    assert load_study(write_cfg(tmp_path, tracker_plot_every=8192)).tracker_plot_every == 8192
+    assert load_study(write_cfg(tmp_path, tracker_plot_every=8192)).tracker_plot_every("Hopper-v5") == 8192
     for bad in (0, -8192, 10000):
         with pytest.raises(ValueError, match="tracker_plot_every"):
             load_study(write_cfg(tmp_path, tracker_plot_every=bad))
     study = load_study(write_cfg(tmp_path))
-    assert study.rollout == 4096
-    assert study.tracker_plot_every == study.rollout
+    assert study.rollout("Hopper-v5") == 4096
+    assert study.tracker_plot_every("Hopper-v5") == study.rollout("Hopper-v5")
 
 
 def test_old_single_task_keys_rejected(tmp_path):
@@ -100,3 +100,27 @@ def test_stale_run_detected_per_task(tmp_path):
     )
     with pytest.raises(StaleRunError, match="total_timesteps"):
         check_run(tmp_path, changed.job_kwargs("Hopper-v5", "default", 0))
+
+
+def test_task_ppo_kwargs_override_study_level(tmp_path):
+    tasks = {
+        "Hopper-v5": {"total_timesteps": 16384},
+        "Walker2d-v5": {"total_timesteps": 32768, "ppo_kwargs": {"n_steps": 512, "gamma": 0.98}},
+    }
+    study = load_study(write_cfg(tmp_path, tasks=tasks, ppo_kwargs={"n_steps": 1024, "batch_size": 32}))
+    assert study.ppo_kwargs("Hopper-v5") == {"n_steps": 1024, "batch_size": 32}
+    assert study.ppo_kwargs("Walker2d-v5") == {"n_steps": 512, "batch_size": 32, "gamma": 0.98}
+    assert study.job_kwargs("Walker2d-v5", "default", 0)["ppo_kwargs"] == study.ppo_kwargs("Walker2d-v5")
+    assert study.rollout("Hopper-v5") == 4096
+    assert study.rollout("Walker2d-v5") == 2048
+    # The plot spacing defaults to each task's own rollout.
+    assert study.tracker_plot_every("Walker2d-v5") == 2048
+
+
+def test_eval_every_checked_against_each_task_rollout(tmp_path):
+    tasks = {"Hopper-v5": {"total_timesteps": 16384, "ppo_kwargs": {"n_steps": 3000}}}
+    with pytest.raises(ValueError, match="Hopper-v5"):
+        load_study(write_cfg(tmp_path, tasks=tasks))
+    with pytest.raises(ValueError, match="Hopper-v5"):
+        tasks = {"Hopper-v5": {"total_timesteps": 16384, "ppo_kwargs": {"n_steps": 512}}}
+        load_study(write_cfg(tmp_path, tasks=tasks, tracker_plot_every=1024))

@@ -145,7 +145,7 @@ def _time_task(study: Study, task: str) -> dict[str, Any]:
         steps,
         samples["rows"].to_numpy(float),
         samples["summary_s"].to_numpy(float),
-        study.rollout // n_envs,
+        study.rollout(task) // n_envs,
         n_envs,
         study.budget(task),
     )
