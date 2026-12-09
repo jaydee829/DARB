@@ -130,8 +130,9 @@ def test_policy_activation_given_by_name(tmp_path):
     assert kwargs["policy_kwargs"]["activation_fn"] == "ReLU"  # the stored settings stay JSON
     with pytest.raises(ValueError, match="Relu"):
         resolve_ppo_kwargs({"policy_kwargs": {"activation_fn": "Relu"}})
-    with pytest.raises(ValueError, match="Linear"):
-        resolve_ppo_kwargs({"policy_kwargs": {"activation_fn": "Linear"}})
+    for bad in ("Linear", "MultiheadAttention", "Threshold"):
+        with pytest.raises(ValueError, match=bad):
+            resolve_ppo_kwargs({"policy_kwargs": {"activation_fn": bad}})
     out = train_ppo(
         "Hopper-v5", None, seed=0, total_timesteps=64, out_dir=tmp_path, n_envs=1,
         ppo_kwargs={"n_steps": 64, "batch_size": 32, "policy_kwargs": {"activation_fn": "ReLU", "log_std_init": -2}},

@@ -16,7 +16,8 @@ arms:
 # Disjoint from the pilot's 100-102 and the baseline's 0-14.
 seeds: [200, 201, 202]
 
-# 25 eval intervals of 40,960 steps (RL Zoo trains 1M).
+# 25 eval intervals of 40,960 steps. RL Zoo trains 1M (1e6 is not a whole number of rollouts): compare the published
+# scores with both the 983,040-step eval point (5 episodes) and the final 1,024,000-step score (30 episodes).
 tasks:
   Hopper-v5:
     total_timesteps: 1024000

@@ -119,8 +119,8 @@ def test_task_ppo_kwargs_override_study_level(tmp_path):
 
 def test_eval_every_checked_against_each_task_rollout(tmp_path):
     tasks = {"Hopper-v5": {"total_timesteps": 16384, "ppo_kwargs": {"n_steps": 3000}}}
-    with pytest.raises(ValueError, match="Hopper-v5"):
+    with pytest.raises(ValueError, match="Hopper-v5: eval_every"):
         load_study(write_cfg(tmp_path, tasks=tasks))
-    with pytest.raises(ValueError, match="Hopper-v5"):
-        tasks = {"Hopper-v5": {"total_timesteps": 16384, "ppo_kwargs": {"n_steps": 512}}}
+    tasks = {"Hopper-v5": {"total_timesteps": 16384, "ppo_kwargs": {"n_steps": 512}}}
+    with pytest.raises(ValueError, match="Hopper-v5: tracker_plot_every"):
         load_study(write_cfg(tmp_path, tasks=tasks, tracker_plot_every=1024))

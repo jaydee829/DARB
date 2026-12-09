@@ -60,7 +60,10 @@ class Study:
         return int(self.cfg["tasks"][task]["total_timesteps"])
 
     def ppo_kwargs(self, task: str) -> dict[str, Any]:
-        """PPO settings of ``task``: the study-level ``ppo_kwargs`` with the task's own keys taking precedence."""
+        """PPO settings of ``task``: the study-level ``ppo_kwargs`` with the task's own keys taking precedence.
+
+        The merge is one level deep: a task's ``policy_kwargs`` replaces the study-level one whole.
+        """
         return _task_ppo_kwargs(self.cfg, task)
 
     def rollout(self, task: str) -> int:
@@ -180,7 +183,7 @@ def _validate(cfg: dict[str, Any]) -> None:
 
 
 def _task_ppo_kwargs(cfg: dict[str, Any], task: str) -> dict[str, Any]:
-    return {**(cfg.get("ppo_kwargs") or {}), **((cfg["tasks"][task] or {}).get("ppo_kwargs") or {})}
+    return {**(cfg.get("ppo_kwargs") or {}), **(cfg["tasks"][task].get("ppo_kwargs") or {})}
 
 
 def load_study(config_path: Path) -> Study:
