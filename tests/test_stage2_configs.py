@@ -20,13 +20,13 @@ def test_pilot_config_values():
     assert study.cfg["seeds"] == [100, 101, 102]
     assert all(study.budget(t) == BUDGET for t in TASKS)
     assert all(study.timing_timesteps(t) == 983_040 for t in TASKS)
-    assert all(study.rollout(t) == 8192 for t in TASKS)
+    assert [study.rollout(t) for t in TASKS] == [2048, 512, 512, 2048]
     expected = {
         "eval_every": 40960,
         "eval_episodes": 5,
         "final_eval_episodes": 30,
         "half_life": 100000,
-        "n_envs": 4,
+        "n_envs": 1,
         "ppo_kwargs": {},
         "budget_headroom": 0.8,
         "overhead_limit": 0.5,
@@ -109,11 +109,20 @@ ZOO_PPO = {
 }  # fmt: skip
 
 
-def test_zoo_check_settings_match_documented_provenance():
-    study = load_study(ROOT / "studies/stage2_zoo_check/config.yaml")
+@pytest.mark.parametrize("config", ["stage2_zoo_check", "stage2_pilot", "stage2_baseline"])
+def test_ppo_settings_match_documented_provenance(config, tmp_path):
+    path = ROOT / "studies" / config / "config.yaml"
+    cfg = yaml.safe_load(path.read_text())
+    if any(spec["total_timesteps"] is None for spec in cfg["tasks"].values()):  # baseline budgets are placeholders
+        for spec in cfg["tasks"].values():
+            spec["total_timesteps"] = BUDGET
+        cfg["analytic_csv"] = str((path.parent / cfg["analytic_csv"]).resolve())
+        path = tmp_path / "config.yaml"
+        path.write_text(yaml.safe_dump(cfg, sort_keys=False))
+    study = load_study(path)
     assert study.tasks == TASKS
     assert study.cfg["n_envs"] == 1
     for task in TASKS:
         assert study.ppo_kwargs(task) == ZOO_PPO[task], task
-        kw = study.job_kwargs(task, "default", 200)
+        kw = study.job_kwargs(task, "default", 0)
         assert kw["env_kwargs"] == ({"include_cfrc_ext_in_observation": False} if task == "Ant-v5" else {}), task

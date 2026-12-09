@@ -240,7 +240,7 @@ This file documents key architectural decisions, their context, and trade-offs.
 - RL Zoo's tuned Hopper entry -> rejected: standing-still trap above.
 
 **Consequences:**
-- Supersedes the 2026-12-07/08 pilot's settings: its budgets (`studies/stage2_pilot/results/budgets.csv`) are void, and the pilot must rerun under these settings before baseline budgets are set.
+- Supersedes the 2026-12-07/08 pilot's settings: its budgets (now `studies/stage2_pilot/results/superseded_sb3_defaults/budgets.csv`) are void, and the pilot must rerun under these settings before baseline budgets are set.
 - Per-task rollouts differ (512 or 2048 steps), so `ppo_kwargs` may be set per task (`darb.arm_study` config).
 - One env per job makes runs slower per step than the n_envs 4 pilot; schedule estimates need new timings.
 

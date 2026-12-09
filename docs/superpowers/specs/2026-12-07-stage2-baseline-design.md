@@ -28,7 +28,9 @@ pilot") and measures the callbacks' overhead at full length (spec 2 measured it 
 ## Non-goals
 
 - Online DARB (spec 4). The tracker stays passive.
-- Hyperparameter tuning. PPO uses SB3 defaults on every task and arm (author, 2026-12-07).
+- Hyperparameter tuning. PPO uses SB3 defaults on every task and arm (author, 2026-12-07). **Amended 2026-12-09
+  (author, ADR-019):** PPO uses RL Zoo's published settings, one source for every task and arm; still no tuning of
+  our own.
 - A new K rule. ADR-014's k_gym-matched K stays (author, 2026-12-07); a survive-protecting K (a softer min = -1) is
   a possible later ablation.
 - Mid-run resume (spec 2 decision).
@@ -50,12 +52,17 @@ pilot") and measures the callbacks' overhead at full length (spec 2 measured it 
 
 ### PPO and evaluation (fixed; frozen for spec 4)
 
-- SB3 PPO defaults (the PPO paper's MuJoCo settings), `n_envs = 4` (8,192-step rollouts), `VecNormalize` on
+- ~~SB3 PPO defaults (the PPO paper's MuJoCo settings), `n_envs = 4` (8,192-step rollouts)~~, `VecNormalize` on
   observations and reward, CPU, 1 torch thread per job (author, 2026-12-07).
+- **Amended 2026-12-09 (author, ADR-019):** RL Zoo `ppo.yml` at `eec15dc22e` per task (tuned Walker2d and
+  HalfCheetah entries, untuned `mujoco-defaults` entry for Hopper and Ant), `n_envs = 1` (512- or 2,048-step
+  rollouts), VecNormalize with the task's gamma, Ant-v5 without `cfrc_ext` in the observation. The SB3-default pilot
+  missed the published scores on Ant and HalfCheetah; these settings reproduce them on all four tasks. Per-value
+  provenance: `docs/hyperparameters.md`.
 - Evaluation: 5 episodes every 40,960 steps (5 rollouts), plus a final point at the budget with 30 episodes; fixed
   episode seeds shared by every arm and seed (spec-2 `LearningCurveEval`). Evaluation steps are not training steps
   and do not count toward the budget (author, 2026-12-07). (Claude's call on 5 and 30.)
-- Budgets are whole multiples of the rollout (8,192) and of the eval cadence (40,960), so the last periodic eval
+- Budgets are whole multiples of the rollout (8,192; since ADR-019, 512 or 2,048) and of the eval cadence (40,960), so the last periodic eval
   point and the final point coincide. (Claude's call; `run_job` already rejects non-rollout budgets.)
 
 ### Pilot (fixed)

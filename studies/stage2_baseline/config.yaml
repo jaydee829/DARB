@@ -26,22 +26,51 @@ seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
 
 # PLACEHOLDERS: loading refuses null budgets. Copy each task's budget from studies/stage2_pilot/results/budgets.csv by
 # hand (a multiple of eval_every), and set per-task step_cost_s from timing.csv (see the header); budgets.csv's step_cost_s_mean/_max are a cross-check.
+# PPO and env settings (ADR-019): RL Zoo ppo.yml at eec15dc22e, one source for every task; provenance of each value
+# in docs/hyperparameters.md (pinned by tests/test_stage2_configs.py). Hopper and Ant use RL Zoo's untuned
+# mujoco-defaults entry (SB3 defaults), Walker2d and HalfCheetah its tuned entries; Ant-v5 drops cfrc_ext from the
+# observation (27 dims, parity with the published baseline). Rollouts: 512 steps (Walker2d, HalfCheetah), 2048 (Hopper,
+# Ant); 40,960-step eval intervals are whole rollouts on every task.
 tasks:
   Hopper-v5:
     total_timesteps: null
   Walker2d-v5:
     total_timesteps: null
+    ppo_kwargs:
+      batch_size: 32
+      n_steps: 512
+      gamma: 0.99
+      learning_rate: 5.05041e-05
+      ent_coef: 0.000585045
+      clip_range: 0.1
+      n_epochs: 20
+      gae_lambda: 0.95
+      max_grad_norm: 1
+      vf_coef: 0.871923
   HalfCheetah-v5:
     total_timesteps: null
+    ppo_kwargs:
+      batch_size: 64
+      n_steps: 512
+      gamma: 0.98
+      learning_rate: 2.0633e-05
+      ent_coef: 0.000401762
+      clip_range: 0.1
+      n_epochs: 20
+      gae_lambda: 0.92
+      max_grad_norm: 0.8
+      vf_coef: 0.58096
+      policy_kwargs: {log_std_init: -2, ortho_init: false, activation_fn: ReLU, net_arch: {pi: [256, 256], vf: [256, 256]}}
   Ant-v5:
     total_timesteps: null
+    env_kwargs: {include_cfrc_ext_in_observation: false}
 # Timing runs, as in the pilot, train 24 eval intervals.
 timing_timesteps: 983040
-n_envs: 4
-# SB3 PPO defaults (2048 steps x 4 envs = 8192-step rollouts).
+n_envs: 1
+# Per-task settings above; SB3 defaults where a task sets none.
 ppo_kwargs: {}
 
-# Eval points every 40,960 steps (5 rollouts).
+# Eval points every 40,960 steps (80 rollouts of 512 steps, 20 of 2048).
 eval_every: 40960
 eval_episodes: 5
 final_eval_episodes: 30
