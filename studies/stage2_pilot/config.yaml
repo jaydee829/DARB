@@ -6,6 +6,10 @@
 #   2. Set each task's step_cost_s from results/timing.csv: with-callbacks seconds per step x
 #      (1 + projected_overhead_frac - overhead_frac) x a concurrency factor of 1.3 (4 jobs on 4 physical cores;
 #      measured with 4 envs per job, so cross-check against studies/stage2_zoo_check wall times at 4 jobs).
+#      Done 2026-12-09: the 1.3 factor underestimated 4-job slowdown (zoo_check at 4 jobs ran 1.4-2.7x the timing
+#      rate), so each task's step_cost_s is the slowest zoo_check seed's s/step (same settings, 4 jobs) x
+#      (1 + projected_overhead_frac - overhead_frac), rounded up. Formula values for comparison:
+#      Hopper 0.0026, Walker2d 0.0041, HalfCheetah 0.0044, Ant 0.0033.
 #   3. `train` with --schedule. Start on a Friday 17:00 so a 2x estimate error stays inside the 61 h full-use span.
 #   4. `budget`.
 #   5. `analyze`, alone.
@@ -34,8 +38,10 @@ seeds: [100, 101, 102]
 tasks:
   Hopper-v5:
     total_timesteps: 2990080
+    step_cost_s: 0.0029
   Walker2d-v5:
     total_timesteps: 2990080
+    step_cost_s: 0.0083
     ppo_kwargs:
       batch_size: 32
       n_steps: 512
@@ -49,6 +55,7 @@ tasks:
       vf_coef: 0.871923
   HalfCheetah-v5:
     total_timesteps: 2990080
+    step_cost_s: 0.0065
     ppo_kwargs:
       batch_size: 64
       n_steps: 512
@@ -63,6 +70,7 @@ tasks:
       policy_kwargs: {log_std_init: -2, ortho_init: false, activation_fn: ReLU, net_arch: {pi: [256, 256], vf: [256, 256]}}
   Ant-v5:
     total_timesteps: 2990080
+    step_cost_s: 0.0049
     env_kwargs: {include_cfrc_ext_in_observation: false}
 # Timing runs train a third of the budget (24 eval intervals) to measure overhead and peak memory per task.
 timing_timesteps: 983040
