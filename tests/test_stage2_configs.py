@@ -85,3 +85,35 @@ def test_schedules():
     for when, weekday, cap in cases:
         assert when.weekday() == weekday
         assert pilot.cap(when) == cap, when
+
+
+# RL Zoo ppo.yml at eec15dc22e (docs/hyperparameters.md); Hopper and Ant use the untuned mujoco-defaults entry.
+_ZOO_POLICY = {
+    "log_std_init": -2,
+    "ortho_init": False,
+    "activation_fn": "ReLU",
+    "net_arch": {"pi": [256, 256], "vf": [256, 256]},
+}
+ZOO_PPO = {
+    "Hopper-v5": {},
+    "Walker2d-v5": {
+        "batch_size": 32, "n_steps": 512, "gamma": 0.99, "learning_rate": 5.05041e-05, "ent_coef": 0.000585045,
+        "clip_range": 0.1, "n_epochs": 20, "gae_lambda": 0.95, "max_grad_norm": 1, "vf_coef": 0.871923,
+    },
+    "HalfCheetah-v5": {
+        "batch_size": 64, "n_steps": 512, "gamma": 0.98, "learning_rate": 2.0633e-05, "ent_coef": 0.000401762,
+        "clip_range": 0.1, "n_epochs": 20, "gae_lambda": 0.92, "max_grad_norm": 0.8, "vf_coef": 0.58096,
+        "policy_kwargs": _ZOO_POLICY,
+    },
+    "Ant-v5": {},
+}  # fmt: skip
+
+
+def test_zoo_check_settings_match_documented_provenance():
+    study = load_study(ROOT / "studies/stage2_zoo_check/config.yaml")
+    assert study.tasks == TASKS
+    assert study.cfg["n_envs"] == 1
+    for task in TASKS:
+        assert study.ppo_kwargs(task) == ZOO_PPO[task], task
+        kw = study.job_kwargs(task, "default", 200)
+        assert kw["env_kwargs"] == ({"include_cfrc_ext_in_observation": False} if task == "Ant-v5" else {}), task

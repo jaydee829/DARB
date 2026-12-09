@@ -1,10 +1,11 @@
 # Reproduction check (author, 2026-12-08), not part of the pre-registered pilot or baseline: does our pipeline's
 # default arm reach RL Zoo's published PPO scores (benchmark.md, v3 envs, 1M steps: Hopper 2,410 +/- 10, Walker2d
 # 3,479 +/- 822, HalfCheetah 5,819 +/- 664, Ant 1,327 +/- 452) on v5 with RL Zoo's settings? All PPO settings come from
-# one source, rl-baselines3-zoo hyperparams/ppo.yml (master, last changed in cd701a094a; the -v4 entries are the v3
+# one source, rl-baselines3-zoo hyperparams/ppo.yml (commit eec15dc22e; the -v4 entries are the v3
 # ones renamed in 8cecab4297): one env, VecNormalize, the tuned Walker2d/HalfCheetah entries and the untuned
-# mujoco-defaults entry (SB3 defaults) for Ant and Hopper. Provenance of every value: docs/hyperparameters.md. Ant-v5 drops cfrc_ext from the observation (27 dims, as in v4; in v3 those inputs were
-# zeros): with them, plain SB3 scored 259 (studies/stage2_repro/). Run: train, then compare eval.csv to the scores.
+# mujoco-defaults entry (SB3 defaults) for Ant and Hopper. Ant-v5 drops cfrc_ext from the observation (27 dims, as
+# in v4; in v3 those inputs were zeros): with them, plain SB3 scored 259 (studies/stage2_repro/). Provenance of every
+# value: docs/hyperparameters.md. Run: train, then compare eval.csv to the scores.
 experiment: stage2_zoo_check
 data_dir: data
 results_dir: results

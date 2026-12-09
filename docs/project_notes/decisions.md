@@ -223,6 +223,27 @@ This file documents key architectural decisions, their context, and trade-offs.
 - Raw tracker logs are about 0.2 MB per 16,384-step Hopper run; spec 2 estimates about 6 GB across spec 3.
 - Links: spec `docs/superpowers/specs/2026-12-04-stage2-infrastructure-design.md`, plan `docs/superpowers/plans/2026-12-04-stage2-infrastructure.md`.
 
+### ADR-019: PPO settings from RL Zoo, one env, Ant without contact-force observations (2026-12-09)
+**Context:**
+- The SB3-default pilot (n_envs 4) missed RL Zoo's published PPO scores on Ant (never beat standing still) and HalfCheetah (~2,200 vs 5,819). The author required the published baseline to reproduce before more DARB work (a gap could hide another problem).
+- Diagnostics (`studies/stage2_ant_diag/`, `studies/stage2_repro/`): n_envs 1 alone did not fix Ant; Ant-v5's default 105-dim observation (cfrc_ext, zeros in v3) did (259 vs 1,172 without it); HalfCheetah needed RL Zoo's tuned entry.
+
+**Decision:**
+- Every arm's PPO settings come from one source, RL Zoo `hyperparams/ppo.yml` at `eec15dc22e`, with SB3 2.9.2 defaults where an entry is silent; n_envs 1; VecNormalize with the task gamma (author, 2026-12-08).
+- Walker2d and HalfCheetah use RL Zoo's tuned entries; Ant and Hopper its untuned `mujoco-defaults` entry. Hopper's tuned entry stood still in 7 of 7 seeds, in our pipeline and in plain SB3 on v4 and v5 (author, 2026-12-09).
+- Ant-v5 runs with `include_cfrc_ext_in_observation: false` (27 dims, parity with the published baseline); contact cost stays in the reward (author, 2026-12-08).
+- Full per-value provenance and evidence: `docs/hyperparameters.md`, pinned by `tests/test_stage2_configs.py`.
+
+**Alternatives Considered:**
+- Keep SB3 defaults with n_envs 4 -> rejected: does not reproduce published scores on 2 of 4 tasks.
+- Mix sources or tune ourselves -> rejected (author): settings must be published and from one source.
+- RL Zoo's tuned Hopper entry -> rejected: standing-still trap above.
+
+**Consequences:**
+- Supersedes the 2026-12-07/08 pilot's settings: its budgets (`studies/stage2_pilot/results/budgets.csv`) are void, and the pilot must rerun under these settings before baseline budgets are set.
+- Per-task rollouts differ (512 or 2048 steps), so `ppo_kwargs` may be set per task (`darb.arm_study` config).
+- One env per job makes runs slower per step than the n_envs 4 pilot; schedule estimates need new timings.
+
 ## Usage Tips
 
 - Check this file **before** proposing an architectural change. If the proposal

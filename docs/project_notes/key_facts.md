@@ -23,6 +23,10 @@ This file tracks important project configuration, constants, and environment det
 - **Key Libraries**: gymnasium[mujoco] (v5 envs), highway-env 1.12.2, stable-baselines3, torch (CPU index), numpy, pandas, matplotlib.
 - **Testing**: pytest (`slow` marker excluded by default), ruff (line length 120), ty.
 
+## Stage-2 PPO settings (ADR-019, 2026-12-09)
+- **Hyperparameters**: RL Zoo `ppo.yml` at `eec15dc22e` (tuned Walker2d/HalfCheetah, untuned `mujoco-defaults` for Hopper/Ant), SB3 2.9.2 defaults otherwise; n_envs 1; Ant-v5 `include_cfrc_ext_in_observation: false`. Per-value provenance and reproduction evidence: `docs/hyperparameters.md`.
+- **Job cap**: 4 concurrent jobs at full use (author, 2026-12-07; one per physical core).
+
 ## Study Configuration (env_selection)
 - **Budgets**: MuJoCo 409,600 train steps, 50k probe steps; highway 20k train, 5k probe, 50 eval episodes.
 - **Seeds**: 6 probe seeds, 3 train seeds, 6 parallel jobs.
