@@ -15,9 +15,9 @@ This file tracks work history and ticket references.
 <!-- Newest first. -->
 
 ### 2026-12-09 - STAGE2-009: Pilot and baseline on RL Zoo settings; pilot rerun
-- **Status**: In progress (timing started 2026-12-09 daytime, author-approved; then 24 pilot runs)
+- **Status**: In progress. Timing done 2026-12-09 (`studies/stage2_pilot/results/timing.csv`; overhead 29-39%, projected peak RSS x 4 = 5.9 GB); 24 pilot runs started 2026-12-09 15:20 on the schedule
 - **Description**: Pilot/baseline configs take ADR-019's settings (`docs/hyperparameters.md`), n_envs 1, Ant without cfrc_ext; old SB3-default pilot results in `studies/stage2_pilot/results/superseded_sb3_defaults/` (budgets void), raw runs in `data/superseded_sb3_defaults/`.
-- **Notes**: The old pilot runs stay in the `stage2_pilot` MLflow experiment beside the new ones (tell them apart by `n_envs` / `ppo_kwargs` params). Review `.superpowers/sdd/2026-12-08-zoo-check/review-pilot.md`: text fixes only; zoo_check estimate ~27 h for the pilot at 4 jobs.
+- **Notes**: The old pilot runs stay in the `stage2_pilot` MLflow experiment beside the new ones (tell them apart by `n_envs` / `ppo_kwargs` params). Review `.superpowers/sdd/2026-12-08-zoo-check/review-pilot.md`: text fixes only; zoo_check estimate ~27 h for the pilot at 4 jobs. Per-task step_cost_s set from zoo_check 4-job rates, because the timing formula's 1.3 concurrency factor ran 1.4-2.7x low.
 
 ### 2026-12-09 - STAGE2-008: Our pipeline reproduces RL Zoo PPO except tuned Hopper (standing-still trap)
 - **Status**: Resolved 2026-12-09 (author): Hopper on RL Zoo's untuned entry reproduces, final 1,866/3,432/1,643, 983,040-step point 3,224/3,429/2,050 (~47 min per run, 3 jobs); all four tasks now reproduce (ADR-019, `docs/hyperparameters.md`). Next: rerun the pilot under these settings
