@@ -115,7 +115,7 @@ them again.
 
 | Task | Our pipeline, final at 1.024M (seeds 200 / 201 / 202) | Plain SB3, seed 0, 1M (`studies/stage2_repro/`) | RL Zoo (v3, 1M) |
 |---|---|---|---|
-| Hopper-v5, untuned entry | pending (running 2026-12-09) | — | 2,410 ± 10 |
+| Hopper-v5, untuned entry | 1,866 / 3,432 / 1,643 (983,040-step point: 3,224 / 3,429 / 2,050) | — | 2,410 ± 10 |
 | Hopper-v5, tuned entry (rejected) | 982 / 1,000 / 69 | 1,008, 998 (v4: 1,004, 987), seeds 0-1 | — |
 | Walker2d-v5 | 3,109 / 4,554 / 1,796 | — | 3,479 ± 822 |
 | HalfCheetah-v5 | 4,825 / 6,166 / 5,505 | 6,754 | 5,819 ± 664 |

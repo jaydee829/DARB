@@ -15,7 +15,7 @@ This file tracks work history and ticket references.
 <!-- Newest first. -->
 
 ### 2026-12-09 - STAGE2-008: Our pipeline reproduces RL Zoo PPO except tuned Hopper (standing-still trap)
-- **Status**: Awaiting author decision on Hopper's settings (RL Zoo untuned entry proposed)
+- **Status**: Resolved 2026-12-09 (author): Hopper on RL Zoo's untuned entry reproduces, final 1,866/3,432/1,643, 983,040-step point 3,224/3,429/2,050 (~47 min per run, 3 jobs); all four tasks now reproduce (ADR-019, `docs/hyperparameters.md`). Next: rerun the pilot under these settings
 - **Description**: `studies/stage2_zoo_check/` (default arm, v5, RL Zoo `ppo.yml` settings, n_envs 1, seeds 200-202, final at 1,024,000 steps, 30 episodes): Walker2d 3,109/4,554/1,796 (RL Zoo 3,479 +/- 822), HalfCheetah 4,825/6,166/5,505 (5,819 +/- 664), Ant (27-dim obs) 747/2,780/1,731 (1,327 +/- 452), Hopper 982/1,000/69 (2,410 +/- 10).
 - **Notes**: Hopper policies stand still (1,000 steps, x moved <0.2 m, return = survival bonus). Plain SB3 with the same tuned settings does the same on Hopper-v5 (1,008, 998) and Hopper-v4 (1,004, 987), all 1,000-step episodes, so it is the settings, not our pipeline or v5. RL Zoo's +/- 10 is over one agent's episodes, not seeds. Wall time 76-139 min per run at 4 jobs.
 
