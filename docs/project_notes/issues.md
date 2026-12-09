@@ -14,6 +14,11 @@ This file tracks work history and ticket references.
 
 <!-- Newest first. -->
 
+### 2026-12-09 - STAGE2-008: Our pipeline reproduces RL Zoo PPO except tuned Hopper (standing-still trap)
+- **Status**: Awaiting author decision on Hopper's settings (RL Zoo untuned entry proposed)
+- **Description**: `studies/stage2_zoo_check/` (default arm, v5, RL Zoo `ppo.yml` settings, n_envs 1, seeds 200-202, final at 1,024,000 steps, 30 episodes): Walker2d 3,109/4,554/1,796 (RL Zoo 3,479 +/- 822), HalfCheetah 4,825/6,166/5,505 (5,819 +/- 664), Ant (27-dim obs) 747/2,780/1,731 (1,327 +/- 452), Hopper 982/1,000/69 (2,410 +/- 10).
+- **Notes**: Hopper policies stand still (1,000 steps, x moved <0.2 m, return = survival bonus). Plain SB3 with the same tuned settings does the same on Hopper-v5 (1,008, 998) and Hopper-v4 (1,004, 987), all 1,000-step episodes, so it is the settings, not our pipeline or v5. RL Zoo's +/- 10 is over one agent's episodes, not seeds. Wall time 76-139 min per run at 4 jobs.
+
 ### 2026-12-08 - STAGE2-007: Published PPO scores reproduce with plain SB3 (seed 0, 1M steps)
 - **Status**: Done; author to choose the baseline's Ant observation and HalfCheetah hyperparameters
 - **Description**: `studies/stage2_repro/` (no DARB code, RL Zoo `ppo.yml` settings): Ant-v5 default obs 259 +/- 264 (fails like our pipeline), Ant-v4 1,671 +/- 554, Ant-v5 with `include_cfrc_ext_in_observation=False` 1,172 +/- 750 (RL Zoo Ant-v3 1,327 +/- 452); HalfCheetah-v5 with RL Zoo tuned settings 6,754 +/- 1,020 (5,819 +/- 664).
