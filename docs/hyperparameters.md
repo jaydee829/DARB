@@ -2,7 +2,8 @@
 
 Every training setting for the stage-2 MuJoCo experiments (default and DARB arms alike), where each value comes
 from, and the evidence that the set reproduces published performance. Decided by the author on 2026-12-08/09
-(ADR-019); the live values are in `studies/stage2_zoo_check/config.yaml`.
+(ADR-019); the live values are in `studies/stage2_zoo_check/config.yaml`, `studies/stage2_pilot/config.yaml` and
+`studies/stage2_baseline/config.yaml` (identical per task).
 
 ## Sources
 

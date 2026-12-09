@@ -59,10 +59,10 @@ pilot") and measures the callbacks' overhead at full length (spec 2 measured it 
   rollouts), VecNormalize with the task's gamma, Ant-v5 without `cfrc_ext` in the observation. The SB3-default pilot
   missed the published scores on Ant and HalfCheetah; these settings reproduce them on all four tasks. Per-value
   provenance: `docs/hyperparameters.md`.
-- Evaluation: 5 episodes every 40,960 steps (5 rollouts), plus a final point at the budget with 30 episodes; fixed
+- Evaluation: 5 episodes every 40,960 steps (5 rollouts; **amended 2026-12-09, ADR-019:** 20 or 80 rollouts), plus a final point at the budget with 30 episodes; fixed
   episode seeds shared by every arm and seed (spec-2 `LearningCurveEval`). Evaluation steps are not training steps
   and do not count toward the budget (author, 2026-12-07). (Claude's call on 5 and 30.)
-- Budgets are whole multiples of the rollout (8,192; since ADR-019, 512 or 2,048) and of the eval cadence (40,960), so the last periodic eval
+- Budgets are whole multiples of the rollout (8,192; **amended 2026-12-09, ADR-019:** 512 or 2,048) and of the eval cadence (40,960), so the last periodic eval
   point and the final point coincide. (Claude's call; `run_job` already rejects non-rollout budgets.)
 
 ### Pilot (fixed)
@@ -145,7 +145,8 @@ pilot") and measures the callbacks' overhead at full length (spec 2 measured it 
 
 ### Tracker settings (frozen)
 
-- `half_life` = 100,000 pooled transitions (about 12 rollouts of 8,192), the decayed max's memory for spec 3's
+- `half_life` = 100,000 pooled transitions (about 12 rollouts of 8,192; **amended 2026-12-09, ADR-019:** env steps of one env, about 49 rollouts of 2,048 or
+  195 of 512), the decayed max's memory for spec 3's
   summaries. The raw logs keep every row, so spec 4 replays any half-life offline; this value only sets the
   MLflow/figure diagnostic. It stays in the stale-run check: changing it after the baseline starts means
   re-summarizing, which is offline, but the check would also force retraining, so it is fixed now. (Claude's call;

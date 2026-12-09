@@ -14,6 +14,11 @@ This file tracks work history and ticket references.
 
 <!-- Newest first. -->
 
+### 2026-12-09 - STAGE2-009: Pilot and baseline on RL Zoo settings; pilot rerun
+- **Status**: In progress (timing started 2026-12-09 daytime, author-approved; then 24 pilot runs)
+- **Description**: Pilot/baseline configs take ADR-019's settings (`docs/hyperparameters.md`), n_envs 1, Ant without cfrc_ext; old SB3-default pilot results in `studies/stage2_pilot/results/superseded_sb3_defaults/` (budgets void), raw runs in `data/superseded_sb3_defaults/`.
+- **Notes**: The old pilot runs stay in the `stage2_pilot` MLflow experiment beside the new ones (tell them apart by `n_envs` / `ppo_kwargs` params). Review `.superpowers/sdd/2026-12-08-zoo-check/review-pilot.md`: text fixes only; zoo_check estimate ~27 h for the pilot at 4 jobs.
+
 ### 2026-12-09 - STAGE2-008: Our pipeline reproduces RL Zoo PPO except tuned Hopper (standing-still trap)
 - **Status**: Resolved 2026-12-09 (author): Hopper on RL Zoo's untuned entry reproduces, final 1,866/3,432/1,643, 983,040-step point 3,224/3,429/2,050 (~47 min per run, 3 jobs); all four tasks now reproduce (ADR-019, `docs/hyperparameters.md`). Next: rerun the pilot under these settings
 - **Description**: `studies/stage2_zoo_check/` (default arm, v5, RL Zoo `ppo.yml` settings, n_envs 1, seeds 200-202, final at 1,024,000 steps, 30 episodes): Walker2d 3,109/4,554/1,796 (RL Zoo 3,479 +/- 822), HalfCheetah 4,825/6,166/5,505 (5,819 +/- 664), Ant (27-dim obs) 747/2,780/1,731 (1,327 +/- 452), Hopper 982/1,000/69 (2,410 +/- 10).

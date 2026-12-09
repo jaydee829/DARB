@@ -4,7 +4,8 @@
 # in this order, not `all`:
 #   1. `timing`, alone (concurrent jobs would distort the overhead and memory measurements).
 #   2. Set each task's step_cost_s from results/timing.csv: with-callbacks seconds per step x
-#      (1 + projected_overhead_frac - overhead_frac) x a concurrency factor of 1.3 (4 jobs on 4 physical cores).
+#      (1 + projected_overhead_frac - overhead_frac) x a concurrency factor of 1.3 (4 jobs on 4 physical cores;
+#      measured with 4 envs per job, so cross-check against studies/stage2_zoo_check wall times at 4 jobs).
 #   3. `train` with --schedule. Start on a Friday 17:00 so a 2x estimate error stays inside the 61 h full-use span.
 #   4. `budget`.
 #   5. `analyze`, alone.
@@ -73,7 +74,8 @@ ppo_kwargs: {}
 eval_every: 40960
 eval_episodes: 5
 final_eval_episodes: 30
-# About 12 rollouts of pooled transitions; only sets the diagnostic decayed max (raw logs keep every row).
+# Env steps (one env since ADR-019: about 49 rollouts of 2,048 or 195 of 512); only sets the diagnostic decayed
+# max (raw logs keep every row).
 half_life: 100000
 
 # Budget rule and timing limits (see the spec's budget and timing sections).
@@ -86,7 +88,8 @@ torch_threads: 1
 poll_s: 30
 # Placeholder fallback for the runner's start-time bound. Replace it per task from timing.csv (procedure in the header)
 # before the pilot starts; once runs finish, their wall times take over.
-step_cost_s: 0.002
+# zoo_check measured 0.0028-0.0083 s/step at 4 jobs (Hopper to Walker2d); 0.008 keeps a skipped step 2 conservative.
+step_cost_s: 0.008
 
 # Tracker figures: one arm (tracked dynamics depend on the policy) and one sparse-event variant (the stage-1 ruling).
 tracker_plot_arm: default

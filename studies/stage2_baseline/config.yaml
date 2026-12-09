@@ -4,7 +4,8 @@
 # in this order, not `all`:
 #   1. `timing`, alone, once.
 #   2. Set each task's step_cost_s from results/timing.csv: with-callbacks seconds per step x
-#      (1 + projected_overhead_frac - overhead_frac) x a concurrency factor of 1.3 (4 jobs on 4 physical cores).
+#      (1 + projected_overhead_frac - overhead_frac) x a concurrency factor of 1.3 (4 jobs on 4 physical cores;
+#      measured with 4 envs per job, so cross-check against studies/stage2_zoo_check wall times at 4 jobs).
 #   3. `train --seeds 0-4`, then `5-9`, then `10-14`, each block started on a Friday 17:00 so a 2x estimate error stays
 #      inside the 61 h full-use span.
 #   4. `analyze`, alone, after the blocks.
@@ -25,7 +26,8 @@ arms:
 seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
 
 # PLACEHOLDERS: loading refuses null budgets. Copy each task's budget from studies/stage2_pilot/results/budgets.csv by
-# hand (a multiple of eval_every), and set per-task step_cost_s from timing.csv (see the header); budgets.csv's step_cost_s_mean/_max are a cross-check.
+# hand (a multiple of eval_every), and set per-task step_cost_s from timing.csv (see the header); budgets.csv's
+# step_cost_s_mean/_max are a cross-check.
 # PPO and env settings (ADR-019): RL Zoo ppo.yml at eec15dc22e, one source for every task; provenance of each value
 # in docs/hyperparameters.md (pinned by tests/test_stage2_configs.py). Hopper and Ant use RL Zoo's untuned
 # mujoco-defaults entry (SB3 defaults), Walker2d and HalfCheetah its tuned entries; Ant-v5 drops cfrc_ext from the
@@ -74,7 +76,8 @@ ppo_kwargs: {}
 eval_every: 40960
 eval_episodes: 5
 final_eval_episodes: 30
-# About 12 rollouts of pooled transitions; only sets the diagnostic decayed max (raw logs keep every row).
+# Env steps (one env since ADR-019: about 49 rollouts of 2,048 or 195 of 512); only sets the diagnostic decayed
+# max (raw logs keep every row).
 half_life: 100000
 
 # Budget rule and timing limits (see the spec's budget and timing sections).
@@ -85,9 +88,10 @@ extra_block_width: 0.25
 jobs: 4
 torch_threads: 1
 poll_s: 30
-# Fallback for the runner's start-time bound until runs finish; per-task step_cost_s under `tasks` (from
-# studies/stage2_pilot/results/budgets.csv) overrides it.
-step_cost_s: 0.002
+# Fallback for the runner's start-time bound until runs finish; per-task step_cost_s under `tasks` (set from
+# timing.csv, see the header) overrides it.
+# zoo_check measured 0.0028-0.0083 s/step at 4 jobs (Hopper to Walker2d); 0.008 keeps a skipped step 2 conservative.
+step_cost_s: 0.008
 
 # Tracker figures: one arm (tracked dynamics depend on the policy) and one sparse-event variant (the stage-1 ruling).
 tracker_plot_arm: default
