@@ -36,12 +36,21 @@ _HALFCHEETAH = {
     "n_epochs": 20, "gae_lambda": 0.92, "max_grad_norm": 0.8, "vf_coef": 0.58096, "policy_kwargs": _ZOO_POLICY,
 }  # fmt: skip
 
+_HOPPER = {
+    "batch_size": 32, "n_steps": 512, "gamma": 0.999, "learning_rate": 9.80828e-05, "ent_coef": 0.00229519,
+    "clip_range": 0.2, "n_epochs": 5, "gae_lambda": 0.99, "max_grad_norm": 0.7, "vf_coef": 0.835671,
+    "policy_kwargs": _ZOO_POLICY,
+}  # fmt: skip
+
 # variant: (env id, env kwargs, PPO kwargs). RL Zoo's Ant entry is the untuned "mujoco-defaults" (SB3 defaults).
 VARIANTS: dict[str, tuple[str, dict, dict]] = {
     "ant_v5_zoo": ("Ant-v5", {}, {}),
     "ant_v4_zoo": ("Ant-v4", {}, {}),
     "ant_v5_nocfrc_zoo": ("Ant-v5", {"include_cfrc_ext_in_observation": False}, {}),
     "halfcheetah_v5_zoo": ("HalfCheetah-v5", {}, _HALFCHEETAH),
+    # Our pipeline's Hopper-v5 stayed near 1,000 (standing still) with these settings (studies/stage2_zoo_check/).
+    "hopper_v5_zoo": ("Hopper-v5", {}, _HOPPER),
+    "hopper_v4_zoo": ("Hopper-v4", {}, _HOPPER),
 }
 TOTAL_TIMESTEPS = 1_000_000
 EVAL_FREQ = 50_000
