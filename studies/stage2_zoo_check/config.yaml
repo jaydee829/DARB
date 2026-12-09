@@ -2,8 +2,8 @@
 # default arm reach RL Zoo's published PPO scores (benchmark.md, v3 envs, 1M steps: Hopper 2,410 +/- 10, Walker2d
 # 3,479 +/- 822, HalfCheetah 5,819 +/- 664, Ant 1,327 +/- 452) on v5 with RL Zoo's settings? All PPO settings come from
 # one source, rl-baselines3-zoo hyperparams/ppo.yml (master, last changed in cd701a094a; the -v4 entries are the v3
-# ones renamed in 8cecab4297): one env, VecNormalize, the tuned Hopper/Walker2d/HalfCheetah entries and the untuned
-# Ant entry (SB3 defaults). Ant-v5 drops cfrc_ext from the observation (27 dims, as in v4; in v3 those inputs were
+# ones renamed in 8cecab4297): one env, VecNormalize, the tuned Walker2d/HalfCheetah entries and the untuned
+# mujoco-defaults entry (SB3 defaults) for Ant and Hopper. Provenance of every value: docs/hyperparameters.md. Ant-v5 drops cfrc_ext from the observation (27 dims, as in v4; in v3 those inputs were
 # zeros): with them, plain SB3 scored 259 (studies/stage2_repro/). Run: train, then compare eval.csv to the scores.
 experiment: stage2_zoo_check
 data_dir: data
@@ -19,20 +19,10 @@ seeds: [200, 201, 202]
 # 25 eval intervals of 40,960 steps. RL Zoo trains 1M (1e6 is not a whole number of rollouts): compare the published
 # scores with both the 983,040-step eval point (5 episodes) and the final 1,024,000-step score (30 episodes).
 tasks:
+  # RL Zoo's untuned entry (`# Hopper-v4: <<: *mujoco-defaults`, SB3 defaults), author 2026-12-09: the tuned
+  # Hopper-v4 entry stood still (~1,000, survival bonus only) in 7 of 7 seeds, here and in plain SB3 on v4 and v5.
   Hopper-v5:
     total_timesteps: 1024000
-    ppo_kwargs:
-      batch_size: 32
-      n_steps: 512
-      gamma: 0.999
-      learning_rate: 9.80828e-05
-      ent_coef: 0.00229519
-      clip_range: 0.2
-      n_epochs: 5
-      gae_lambda: 0.99
-      max_grad_norm: 0.7
-      vf_coef: 0.835671
-      policy_kwargs: {log_std_init: -2, ortho_init: false, activation_fn: ReLU, net_arch: {pi: [256, 256], vf: [256, 256]}}
   Walker2d-v5:
     total_timesteps: 1024000
     ppo_kwargs:
