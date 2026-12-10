@@ -219,3 +219,68 @@ def test_steps_to_convergence_defined_when_default_does_not_improve():
     res = stats.wilcoxon(a - d)
     assert row["steps_to_convergence_wilcoxon_stat"] == pytest.approx(res.statistic)
     assert row["steps_to_convergence_wilcoxon_p"] == pytest.approx(res.pvalue)
+
+
+STEPS3 = np.array([0, 50, 100])
+
+
+def _lin(start, final, n=8):
+    return np.tile([start, (start + final) / 2, final], (n, 1)).astype(float)
+
+
+def test_normalization_points_default_improves():
+    assert an.normalization_points({"d": _lin(10, 50), "a": _lin(10, 90)}, "d") == (10.0, 50.0)
+
+
+def test_normalization_points_guard_uses_better_arm():
+    assert an.normalization_points({"d": _lin(10, 8), "a": _lin(10, 30)}, "d") == (10.0, 30.0)
+
+
+def test_normalization_points_neither_improves():
+    assert an.normalization_points({"d": _lin(10, 8), "a": _lin(10, 10)}, "d") is None
+
+
+def test_seed_block_row_width_rule():
+    d = _lin(10, 50)
+    const = {"d": d, "a": d + 5.0}
+    row = an.seed_block_row(const, STEPS3, 100, "d", "a", max_width=0.25, n_resamples=500)
+    d_auc = an.per_seed_scores(d, STEPS3, 100)["auc"]
+    a_auc = an.per_seed_scores(const["a"], STEPS3, 100)["auc"]
+    expected = an.iqm(an.normalize(a_auc, 10, 50)) - an.iqm(an.normalize(d_auc, 10, 50))
+    assert row["norm_auc_diff"] == pytest.approx(expected)
+    assert row["norm_auc_ci_width"] == pytest.approx(0.0)
+    assert not row["add_block"] and not row["neither_improved"]
+
+    spread = d + np.array([-40, -30, -20, -10, 10, 20, 30, 40.0])[:, None]
+    row = an.seed_block_row({"d": d, "a": spread}, STEPS3, 100, "d", "a", max_width=0.25, n_resamples=500)
+    assert row["norm_auc_ci_width"] > 0.25
+    assert row["add_block"]
+
+
+def test_seed_block_row_neither_improved_adds_block():
+    flat = {"d": _lin(10, 10), "a": _lin(10, 10)}
+    row = an.seed_block_row(flat, STEPS3, 100, "d", "a", max_width=0.25, n_resamples=100)
+    assert row["neither_improved"] and row["add_block"]
+    assert np.isnan(row["norm_auc_ci_width"]) and np.isnan(row["norm_auc_diff"])
+
+
+def test_aggregate_excludes_tasks_without_scale():
+    mid = np.linspace(0.2, 0.8, 8)[:, None]
+    d_a = np.hstack([np.zeros((8, 1)), mid, np.ones((8, 1))])
+    a_a = d_a + 0.1
+    tasks = {
+        "A": (STEPS3, {"d": d_a, "a": a_a}, 100),
+        "B": (STEPS3, {"d": _lin(5, 5), "a": _lin(5, 4)}, 100),
+    }
+    rows = an.aggregate_rows(tasks, "d", n_resamples=200)
+    assert len(rows) == 4
+    assert all(r["n_tasks"] == 1 and r["excluded_tasks"] == "B" for r in rows)
+    for metric, scores in (
+        ("auc", np.array([an.auc(STEPS3, r, 100) for r in d_a])),
+        ("final", d_a[:, -1]),
+    ):
+        row = next(r for r in rows if r["metric"] == metric and r["arm"] == "d")
+        pt, lo, hi = an.stratified_bootstrap_iqm({"A": scores}, n_resamples=200)
+        assert (row["iqm"], row["low"], row["high"]) == (pt, lo, hi)
+        assert np.isnan(row["diff"])
+        assert not np.isnan(next(r for r in rows if r["metric"] == metric and r["arm"] == "a")["diff"])

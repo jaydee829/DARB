@@ -1,0 +1,63 @@
+"""Fabricated run directories for arm-study tests, so no test has to train."""
+
+import json
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pandas as pd
+import yaml
+
+from darb.arm_study import SETTINGS_KEYS, Study
+from darb.training import RUN_INFO
+
+ROOT = Path(__file__).resolve().parents[1]
+ANALYTIC_CSV = ROOT / "studies/analytic_gradients/results/analytic_bounds.csv"
+
+
+def write_cfg(tmp_path: Path, **over: Any) -> Path:
+    cfg: dict[str, Any] = {
+        "experiment": "t",
+        "analytic_csv": str(ANALYTIC_CSV),
+        "arms": {"default": None, "analytic": "analytic_raw_weight"},
+        "seeds": [0, 1],
+        "n_envs": 4,
+        "ppo_kwargs": {"n_steps": 1024},
+        "eval_every": 8192,
+        "eval_episodes": 2,
+        "half_life": 10000,
+        "jobs": 1,
+        "step_cost_s": 0.001,
+        "tracker_plot_arm": "default",
+        "tracker_plot_variant": "all",
+        "tasks": {"Hopper-v5": {"total_timesteps": 16384}, "Walker2d-v5": {"total_timesteps": 32768}},
+    }
+    cfg.update(over)
+    path = tmp_path / "config.yaml"
+    path.write_text(yaml.safe_dump(cfg))
+    return path
+
+
+def fake_run(
+    study: Study,
+    task: str,
+    arm: str,
+    seed: int,
+    returns: Sequence[float] | np.ndarray,
+    wall_time_s: float = 1.0,
+) -> None:
+    """Writes a complete run dir: ``run.json`` matching the config and an ``eval.csv`` with one row per eval step.
+
+    ``returns`` holds the mean return at steps ``0, eval_every, ..., budget``.
+    """
+    kwargs = study.job_kwargs(task, arm, seed)
+    out = study.run_dir(task, arm, seed)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / RUN_INFO).write_text(json.dumps({**{k: kwargs[k] for k in SETTINGS_KEYS}, "wall_time_s": wall_time_s}))
+    step = int(study.cfg["eval_every"])
+    steps = np.arange(len(returns)) * step
+    assert steps[-1] == study.budget(task), "returns must cover steps 0..budget"
+    pd.DataFrame({"step": steps, "episode": 0, "seed": 0, "return": np.asarray(returns, dtype=float)}).to_csv(
+        out / "eval.csv", index=False
+    )

@@ -1,9 +1,11 @@
+import json
 import platform
 
 import gymnasium as gym
 import numpy as np
 import pytest
 import torch
+from stable_baselines3 import PPO
 
 from darb.training import component_env, dense_names, evaluate_yardstick, load_policy, make_env, train_ppo
 
@@ -115,3 +117,27 @@ def test_train_ppo_records_wall_time(hopper_run):
     import json
 
     assert json.loads((hopper_run / "run.json").read_text())["wall_time_s"] > 0
+
+
+def test_policy_activation_given_by_name(tmp_path):
+    from torch import nn
+
+    from darb.training import resolve_ppo_kwargs
+
+    kwargs = {"n_steps": 512, "policy_kwargs": {"activation_fn": "ReLU", "log_std_init": -2}}
+    resolved = resolve_ppo_kwargs(kwargs)
+    assert resolved["policy_kwargs"]["activation_fn"] is nn.ReLU
+    assert kwargs["policy_kwargs"]["activation_fn"] == "ReLU"  # the stored settings stay JSON
+    with pytest.raises(ValueError, match="Relu"):
+        resolve_ppo_kwargs({"policy_kwargs": {"activation_fn": "Relu"}})
+    for bad in ("Linear", "MultiheadAttention", "Threshold"):
+        with pytest.raises(ValueError, match=bad):
+            resolve_ppo_kwargs({"policy_kwargs": {"activation_fn": bad}})
+    out = train_ppo(
+        "Hopper-v5", None, seed=0, total_timesteps=64, out_dir=tmp_path, n_envs=1,
+        ppo_kwargs={"n_steps": 64, "batch_size": 32, "policy_kwargs": {"activation_fn": "ReLU", "log_std_init": -2}},
+    )  # fmt: skip
+    model = PPO.load(out / "model.zip", device="cpu")
+    assert model.policy.activation_fn is nn.ReLU
+    assert float(model.policy.log_std.detach()[0]) == pytest.approx(-2, abs=0.1)
+    assert json.loads((out / "run.json").read_text())["ppo_kwargs"]["policy_kwargs"]["activation_fn"] == "ReLU"

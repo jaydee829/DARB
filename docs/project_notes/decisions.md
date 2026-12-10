@@ -133,7 +133,7 @@ This file documents key architectural decisions, their context, and trade-offs.
 - Including touchdown impacts -> rejected: not controllable by the action; would collapse k_c.
 
 ### ADR-014: Analytic-arm K matched to default scale (2026-12-02)
-**Status:** Under revisit (2026-12-03): k_gym-matched K inherits loose spans; to be redecided on ADR-016 numbers (`dense_swing.csv`). Stays in force until then. Deferred to stage-2 spec 3 (author, 2026-12-04); the author's min = −1 idea (dense minimum at −1 per step against survive) is the leading candidate.
+**Status:** Confirmed for stage-2 spec 3 (author, 2026-12-07): kept so the analytic arm has a similar dense-vs-survive scale to default; a survive-protecting K (a softer min = −1) is a possible later ablation, since min = −1 on the analytic bounds would shrink dense against survive 41× (Hopper), 175× (Walker2d), 24× (Ant). History: under revisit (2026-12-03): k_gym-matched K inherits loose spans; to be redecided on ADR-016 numbers (`dense_swing.csv`). Stays in force until then. Deferred to stage-2 spec 3 (author, 2026-12-04); the author's min = −1 idea (dense minimum at −1 per step against survive) is the leading candidate.
 
 **Decision:**
 - K = Σ k_gym·range(f) over dense terms (stage-1 formula, analytic ranges). k_gym sets only the dense group's total scale vs the sparse term; within-dense ratios come from k_c alone. Held at default as a control so the analytic arm differs from the default arm only in within-dense balance (author ruling).
@@ -143,6 +143,7 @@ This file documents key architectural decisions, their context, and trade-offs.
 
 **Consequences:**
 - Preserves the max possible dense reward, not the typical per-step reward; loose analytic ranges shift typical reward toward tighter terms (reported by the spec-1 tightness check).
+- On spec-1 numerical extremes the analytic arm's per-step dense minimum is more negative than default (Hopper −2.9 vs −2.3, Walker2d −4.8 vs −3.0, HalfCheetah −8.0 vs −3.6, Ant −10.8 vs −7.4), and Ant's best dense step drops from +3.5 to +1.8 (forward weight 0.52 vs 1.0); default minima are already below −1. Report alongside spec-3 results (2026-12-07).
 
 ### ADR-015: Spec-1 implementation rulings for the analytic bounds (2026-12-02)
 **Decision (controller rulings during execution; see docs/analytic_gradients.md):**
@@ -221,6 +222,27 @@ This file documents key architectural decisions, their context, and trade-offs.
 - The steps-to-threshold rule would degenerate to step 0 when the default arm's final IQM is at or below its step-0 IQM (seen at smoke size: the untrained Hopper policy stands and earns survive reward). The guard above makes it NaN instead (confirmed 2026-12-07); steps to convergence covers those tasks.
 - Raw tracker logs are about 0.2 MB per 16,384-step Hopper run; spec 2 estimates about 6 GB across spec 3.
 - Links: spec `docs/superpowers/specs/2026-12-04-stage2-infrastructure-design.md`, plan `docs/superpowers/plans/2026-12-04-stage2-infrastructure.md`.
+
+### ADR-019: PPO settings from RL Zoo, one env, Ant without contact-force observations (2026-12-09)
+**Context:**
+- The SB3-default pilot (n_envs 4) missed RL Zoo's published PPO scores on Ant (never beat standing still) and HalfCheetah (~2,200 vs 5,819). The author required the published baseline to reproduce before more DARB work (a gap could hide another problem).
+- Diagnostics (`studies/stage2_ant_diag/`, `studies/stage2_repro/`): n_envs 1 alone did not fix Ant; Ant-v5's default 105-dim observation (cfrc_ext, zeros in v3) did (259 vs 1,172 without it); HalfCheetah needed RL Zoo's tuned entry.
+
+**Decision:**
+- Every arm's PPO settings come from one source, RL Zoo `hyperparams/ppo.yml` at `eec15dc22e`, with SB3 2.9.2 defaults where an entry is silent; n_envs 1; VecNormalize with the task gamma (author, 2026-12-08).
+- Walker2d and HalfCheetah use RL Zoo's tuned entries; Ant and Hopper its untuned `mujoco-defaults` entry. Hopper's tuned entry stood still in 7 of 7 seeds, in our pipeline and in plain SB3 on v4 and v5 (author, 2026-12-09).
+- Ant-v5 runs with `include_cfrc_ext_in_observation: false` (27 dims, parity with the published baseline); contact cost stays in the reward (author, 2026-12-08).
+- Full per-value provenance and evidence: `docs/hyperparameters.md`, pinned by `tests/test_stage2_configs.py`.
+
+**Alternatives Considered:**
+- Keep SB3 defaults with n_envs 4 -> rejected: does not reproduce published scores on 2 of 4 tasks.
+- Mix sources or tune ourselves -> rejected (author): settings must be published and from one source.
+- RL Zoo's tuned Hopper entry -> rejected: standing-still trap above.
+
+**Consequences:**
+- Supersedes the 2026-12-07/08 pilot's settings: its budgets (now `studies/stage2_pilot/results/superseded_sb3_defaults/budgets.csv`) are void, and the pilot must rerun under these settings before baseline budgets are set.
+- Per-task rollouts differ (512 or 2048 steps), so `ppo_kwargs` may be set per task (`darb.arm_study` config).
+- One env per job makes runs slower per step than the n_envs 4 pilot; schedule estimates need new timings.
 
 ## Usage Tips
 

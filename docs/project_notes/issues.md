@@ -14,6 +14,37 @@ This file tracks work history and ticket references.
 
 <!-- Newest first. -->
 
+### 2026-12-09 - STAGE2-009: Pilot and baseline on RL Zoo settings; pilot rerun
+- **Status**: In progress. Timing done 2026-12-09 (`studies/stage2_pilot/results/timing.csv`; overhead 29-39%, projected peak RSS x 4 = 5.9 GB); 24 pilot runs started 2026-12-09 15:20 on the schedule
+- **Description**: Pilot/baseline configs take ADR-019's settings (`docs/hyperparameters.md`), n_envs 1, Ant without cfrc_ext; old SB3-default pilot results in `studies/stage2_pilot/results/superseded_sb3_defaults/` (budgets void), raw runs in `data/superseded_sb3_defaults/`.
+- **Notes**: The old pilot runs stay in the `stage2_pilot` MLflow experiment beside the new ones (tell them apart by `n_envs` / `ppo_kwargs` params). Review `.superpowers/sdd/2026-12-08-zoo-check/review-pilot.md`: text fixes only; zoo_check estimate ~27 h for the pilot at 4 jobs. Per-task step_cost_s set from zoo_check 4-job rates, because the timing formula's 1.3 concurrency factor ran 1.4-2.7x low.
+
+### 2026-12-09 - STAGE2-008: Our pipeline reproduces RL Zoo PPO except tuned Hopper (standing-still trap)
+- **Status**: Resolved 2026-12-09 (author): Hopper on RL Zoo's untuned entry reproduces, final 1,866/3,432/1,643, 983,040-step point 3,224/3,429/2,050 (~47 min per run, 3 jobs); all four tasks now reproduce (ADR-019, `docs/hyperparameters.md`). Next: rerun the pilot under these settings
+- **Description**: `studies/stage2_zoo_check/` (default arm, v5, RL Zoo `ppo.yml` settings, n_envs 1, seeds 200-202, final at 1,024,000 steps, 30 episodes): Walker2d 3,109/4,554/1,796 (RL Zoo 3,479 +/- 822), HalfCheetah 4,825/6,166/5,505 (5,819 +/- 664), Ant (27-dim obs) 747/2,780/1,731 (1,327 +/- 452), Hopper 982/1,000/69 (2,410 +/- 10).
+- **Notes**: Hopper policies stand still (1,000 steps, x moved <0.2 m, return = survival bonus). Plain SB3 with the same tuned settings does the same on Hopper-v5 (1,008, 998) and Hopper-v4 (1,004, 987), all 1,000-step episodes, so it is the settings, not our pipeline or v5. RL Zoo's +/- 10 is over one agent's episodes, not seeds. Wall time 76-139 min per run at 4 jobs.
+
+### 2026-12-08 - STAGE2-007: Published PPO scores reproduce with plain SB3 (seed 0, 1M steps)
+- **Status**: Done; author to choose the baseline's Ant observation and HalfCheetah hyperparameters
+- **Description**: `studies/stage2_repro/` (no DARB code, RL Zoo `ppo.yml` settings): Ant-v5 default obs 259 +/- 264 (fails like our pipeline), Ant-v4 1,671 +/- 554, Ant-v5 with `include_cfrc_ext_in_observation=False` 1,172 +/- 750 (RL Zoo Ant-v3 1,327 +/- 452); HalfCheetah-v5 with RL Zoo tuned settings 6,754 +/- 1,020 (5,819 +/- 664).
+- **Notes**: Ant's failure is the v5 contact-force observation (78 extra nonzero dims; zeros in v3), not our pipeline or rollout size. HalfCheetah's gap is hyperparameters. One seed each; ~54-64 min per run at 4 jobs.
+
+### 2026-12-08 - STAGE2-006: Pilot vs published PPO; Ant n_envs=1 diagnostic
+- **Status**: Awaiting author decision (keep SB3 defaults, adopt RL Zoo per-task PPO settings, or fix Ant's initial action noise only)
+- **Description**: Pilot default arm vs RL Zoo PPO at 1M: Hopper 2,604-3,717 (2,410), Walker2d 844-4,434 (3,479), HalfCheetah ~1,900 (5,819; analytic arm 5,100-5,700 at 3M), Ant 263-454 (1,327). Ant diagnostic (`studies/stage2_ant_diag/`, n_envs 1, seed 100, 983,040 steps): final default 143, analytic 85, both fall from the standing-still 1,000, so rollout size is not the cause.
+- **Notes**: Likely cause: SB3 default initial action std 1 gives Ant-v5 control cost ~2.06/step (ctrl_cost_weight 0.5, clipped actions) against healthy reward 1.0, so early termination pays; std 0.135 gives ~0.07. Diagnostic wall time ~4,940 s per run, 2 jobs.
+
+### 2026-12-07 - STAGE2-005: Spec-3 gate 4, incremental tracker summaries
+- **Status**: Built on `stage2/spec3-baseline`; awaiting controller review, then pilot re-timing
+- **Description**: `IncrementalSummary` in `src/darb/tracker_log.py` replaces per-rollout `summarize` in `GradientTracker` and `plots.tracker_curves`; bit-for-bit equal to `summarize` (tests + Hopper/Ant pilot timing logs, 240 points, 0 mismatches).
+- **Notes**: Fitted summary slope fell from ~3.3e-6 to ~1-2e-7 s/row; extra RAM ~8 B x 4 x n components per pooled step (~290-380 MB at 2,990,080 steps).
+
+### 2026-12-07 - STAGE2-004: Spec-3 baseline module, pilot and baseline configs ready
+- **Status**: Built on branch `stage2/spec3-baseline` (PR #4 https://github.com/jaydee829/DARB/pull/4); whole-branch review (gate 2) resolved 2026-12-07; PR #3 merged to main the same day. No pilot or baseline compute run yet
+- **Description**: `darb.arm_study` module built; `studies/stage2_pilot/` and `studies/stage2_baseline/` configs and schedules ready (author's 2026-12-07 schedule: 7 jobs overnight and weekends, 2 low-priority jobs weekdays 06:00-17:00).
+- **URL**: `docs/superpowers/specs/2026-12-07-stage2-baseline-design.md`, `tests/test_stage2_configs.py`
+- **Notes**: Baseline budgets and per-task `step_cost_s` are null placeholders until copied by hand from `studies/stage2_pilot/results/budgets.csv`; pilot `step_cost_s` 0.002 is a placeholder until `timing.csv` exists; 7-job cap is judged on `timing.csv` `projected_peak_rss_mb` x 7 against ~7 GB (machine has 4 physical cores / 8 threads). Overhead rule stays > 0.5 as pre-registered; the pilot report states each task's margin (review: the linear summary fit may under-predict by 20-30%). IQM over 3 pilot seeds is the plain mean; report beside `n_improved`. Run `analyze` alone (3M-step tracker replay is slow and memory-heavy).
+
 ### 2026-12-04 - STAGE2-003: Spec 2 infrastructure and smoke timings (for spec 3's budget pilot)
 - **Status**: Completed on branch `stage2/spec2-infrastructure` (PR #3 https://github.com/jaydee829/DARB/pull/3)
 - **Description**: Passive gradient tracker, learning-curve eval, MLflow tracking, analysis, schedule-aware runner, Hopper smoke study (2 arms x 2 seeds x 16,384 steps, 4 envs).
