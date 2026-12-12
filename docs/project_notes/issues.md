@@ -15,7 +15,7 @@ This file tracks work history and ticket references.
 <!-- Newest first. -->
 
 ### 2026-12-09 - STAGE2-009: Pilot and baseline on RL Zoo settings; pilot rerun
-- **Status**: In progress. Timing done 2026-12-09 (`studies/stage2_pilot/results/timing.csv`; overhead 29-39%, projected peak RSS x 4 = 5.9 GB); 24 pilot runs started 2026-12-09 15:20 on the schedule
+- **Status**: Resolved 2026-12-12. 24 runs done (two overnight laptop shutdowns, ~23:30 on 12-09 and 12-10, cost restarts); default arm reproduces RL Zoo (final IQM 2,808 / 3,797 / 6,066 / 1,790). Budgets Hopper 1,310,720, Walker2d 1,433,600, HalfCheetah 1,597,440, Ant 2,908,160 (bce2dbb); copied to the baseline config (gate 5, b4b2e80, review `.superpowers/sdd/2026-12-12-gate5/review.md`). Baseline estimate 361-410 job-h. Next: baseline on author's go-ahead
 - **Description**: Pilot/baseline configs take ADR-019's settings (`docs/hyperparameters.md`), n_envs 1, Ant without cfrc_ext; old SB3-default pilot results in `studies/stage2_pilot/results/superseded_sb3_defaults/` (budgets void), raw runs in `data/superseded_sb3_defaults/`.
 - **Notes**: The old pilot runs stay in the `stage2_pilot` MLflow experiment beside the new ones (tell them apart by `n_envs` / `ppo_kwargs` params). Review `.superpowers/sdd/2026-12-08-zoo-check/review-pilot.md`: text fixes only; zoo_check estimate ~27 h for the pilot at 4 jobs. Per-task step_cost_s set from zoo_check 4-job rates, because the timing formula's 1.3 concurrency factor ran 1.4-2.7x low.
 
