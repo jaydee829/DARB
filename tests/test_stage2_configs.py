@@ -1,3 +1,4 @@
+import csv
 from datetime import datetime
 from pathlib import Path
 
@@ -40,10 +41,17 @@ def test_pilot_config_values():
     assert weights == pytest.approx({"forward": 0.5200178472, "ctrl": 0.5929500635, "contact": 0.1547656428})
 
 
-def test_baseline_refuses_until_budgets_copied():
-    with pytest.raises(ValueError, match="placeholder") as exc:
-        load_study(BASELINE / "config.yaml")
-    assert all(t in str(exc.value) for t in TASKS)
+def test_baseline_budgets_match_pilot_budgets_csv():
+    """Budgets are copied by hand, so pin them to the pilot's budget output (and to whole eval intervals)."""
+    study = load_study(BASELINE / "config.yaml")
+    with (PILOT / "results/budgets.csv").open() as f:
+        pilot_budgets = {row["task"]: int(row["budget"]) for row in csv.DictReader(f)}
+    assert set(pilot_budgets) == set(TASKS)
+    for task in TASKS:
+        steps = study.cfg["tasks"][task]["total_timesteps"]
+        assert steps == pilot_budgets[task], task
+        assert steps % study.cfg["eval_every"] == 0, task
+        assert steps % study.rollout(task) == 0, task
 
 
 def test_baseline_shares_pilot_settings(tmp_path):
