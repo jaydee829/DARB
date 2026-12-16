@@ -1,0 +1,19 @@
+{
+  "config_path": "/home/jaydee829/DARB/studies/stage2_baseline/config.yaml",
+  "config_sha256": "8d927f00a051277bedd5302f5af5e97564119107c6fff62023325687e9ce72c8",
+  "file": "kc_error.png",
+  "file_sha256": "b73648e17583e86b70750fbf6bda2e130b2681b43cf5746d0f860b3d6dbe895b",
+  "git_dirty": false,
+  "git_sha": "8d0a2a3237ee0b841f6e4afd20109053cc4e2690",
+  "python": "3.12.16",
+  "timestamp_utc": "2026-12-16T16:21:39+00:00",
+  "versions": {
+    "gymnasium": "1.4.0",
+    "highway-env": "1.12.2",
+    "mujoco": "4.1.0",
+    "numpy": "2.5.5",
+    "pandas": "3.1.2",
+    "stable-baselines3": "2.9.2",
+    "torch": "2.15.0+cpu"
+  }
+}
