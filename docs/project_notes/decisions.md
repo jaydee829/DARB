@@ -244,6 +244,24 @@ This file documents key architectural decisions, their context, and trade-offs.
 - Per-task rollouts differ (512 or 2048 steps), so `ppo_kwargs` may be set per task (`darb.arm_study` config).
 - One env per job makes runs slower per step than the n_envs 4 pilot; schedule estimates need new timings.
 
+### ADR-020: Baseline run procedure: pilot wall times for scheduling, blocks back to back (2026-12-12)
+**Context:**
+- The spec planned a baseline `timing` run, step costs from a solo-timing formula with a 1.3 concurrency factor, and each seed block started on a Friday 17:00.
+- The pilot showed the formula ran 1.4-2.7x low at 4 jobs; the pilot's own wall times on the same settings were available.
+
+**Decision:**
+- No baseline `timing` run: every baseline budget is within the pilot's 2,990,080 steps, so the pilot's `timing.csv` already bounds overhead and memory (saved ~8 h).
+- Per-task `step_cost_s` = the pilot's slowest run's s/step (`budgets.csv` `step_cost_s_max`), rounded up. It only feeds the runner's start-time check and never affects training.
+- Seed blocks ran back to back under the normal schedule, since the runner starts a job only if it can finish before the next limit change (author approved, 2026-12-12).
+- Fourth block per the spec rule: Walker2d (width 0.276) and Ant (1.192); only one extra block is allowed, so Ant's final width (1.040) is reported as is.
+
+**Alternatives Considered:**
+- Follow the header as written (timing run, Friday starts) -> rejected: about 3 weekends instead of about 5 days, with worse estimates.
+
+**Consequences:**
+- Spec 4 should schedule from these measured step costs (`key_facts.md`) and reuse the same seeds and shared code (ADR-008).
+- Review: `.superpowers/sdd/2026-12-12-gate5/review.md`.
+
 ## Usage Tips
 
 - Check this file **before** proposing an architectural change. If the proposal

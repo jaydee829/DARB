@@ -27,6 +27,13 @@ This file tracks important project configuration, constants, and environment det
 - **Hyperparameters**: RL Zoo `ppo.yml` at `eec15dc22e` (tuned Walker2d/HalfCheetah, untuned `mujoco-defaults` for Hopper/Ant), SB3 2.9.2 defaults otherwise; n_envs 1; Ant-v5 `include_cfrc_ext_in_observation: false`. Per-value provenance and reproduction evidence: `docs/hyperparameters.md`.
 - **Job cap**: 4 concurrent jobs at full use (author, 2026-12-07; one per physical core).
 
+## Stage-2 pilot and baseline (spec 3, done 2026-12-17)
+- **Commands**: `uv run python -m darb.arm_study {train,budget,analyze} --config studies/stage2_{pilot,baseline}/config.yaml --schedule studies/stage2_baseline/schedule.yaml` (`--tasks`, `--seeds` narrow a run). Run `analyze` only when no training is running (memory). A rerun skips finished runs and restarts partial ones (no mid-run resume, ADR-018).
+- **Budgets** (pilot, bce2dbb): Hopper 1,310,720; Walker2d 1,433,600; HalfCheetah 1,597,440; Ant 2,908,160 steps.
+- **Measured step cost** (pilot, s/step at up to 4 jobs, slowest run): Hopper 0.0045, Walker2d 0.0108, HalfCheetah 0.0079, Ant 0.0053. Callback overhead 0.29-0.40; peak memory 1.0-1.5 GB per job.
+- **Baseline**: seeds 0-14 for every task, plus 15-19 for Walker2d and Ant (fourth-block rule); 140 runs, 367 job-hours. Pilot seeds 100-102 are never reported. Report: `docs/stage2_baseline_report.md`; results `studies/stage2_baseline/results/` (8388b8e).
+- **Machine**: overnight laptop shutdowns (~23:30 on 2026-12-09 and 12-10) and one WSL termination cost only the runs in progress at the time; the author is handling their cause separately.
+
 ## Study Configuration (env_selection)
 - **Budgets**: MuJoCo 409,600 train steps, 50k probe steps; highway 20k train, 5k probe, 50 eval episodes.
 - **Seeds**: 6 probe seeds, 3 train seeds, 6 parallel jobs.
