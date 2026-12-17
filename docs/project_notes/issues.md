@@ -14,6 +14,10 @@ This file tracks work history and ticket references.
 
 <!-- Newest first. -->
 
+### 2026-12-17 - STAGE2-010: Spec-3 baseline runs and report
+- **Status**: Done 2026-12-17. 140 runs (15 seeds; Walker2d and Ant got the fourth block, seeds 15-19), 367 job-hours; final analysis 8388b8e; report `docs/stage2_baseline_report.md`.
+- **Notes**: Aggregate AUC difference −0.002 [−0.070, +0.061]; Ant analytic arm slower (steps to threshold +582k, p = 0.002), consistent with ADR-014's halved forward incentive. Ant's interval is still 1.04 wide after the single extra block the spec allows.
+
 ### 2026-12-09 - STAGE2-009: Pilot and baseline on RL Zoo settings; pilot rerun
 - **Status**: Resolved 2026-12-12. 24 runs done (two overnight laptop shutdowns, ~23:30 on 12-09 and 12-10, cost restarts); default arm reproduces RL Zoo (final IQM 2,808 / 3,797 / 6,066 / 1,790). Budgets Hopper 1,310,720, Walker2d 1,433,600, HalfCheetah 1,597,440, Ant 2,908,160 (bce2dbb); copied to the baseline config (gate 5, b4b2e80, review `.superpowers/sdd/2026-12-12-gate5/review.md`). Baseline estimate 361-410 job-h. Next: baseline on author's go-ahead
 - **Description**: Pilot/baseline configs take ADR-019's settings (`docs/hyperparameters.md`), n_envs 1, Ant without cfrc_ext; old SB3-default pilot results in `studies/stage2_pilot/results/superseded_sb3_defaults/` (budgets void), raw runs in `data/superseded_sb3_defaults/`.
