@@ -86,6 +86,15 @@ def test_run_job_creates_mlflow_run_and_artifacts(tmp_path, store):
     assert pd.read_csv(out / "eval.csv")["step"].max() == 256
 
 
+def test_run_job_writes_summary_timing(tmp_path, store):
+    out = Path(run_job(**_job(tmp_path, store)))
+
+    timing = pd.read_csv(out / "summary_timing.csv")
+    assert list(timing.columns) == ["rows", "summary_s"]
+    assert timing["rows"].tolist() == [64, 128]
+    assert (timing["summary_s"] > 0).all()
+
+
 def test_run_job_failure_marks_failed_and_leaves_no_out_dir(tmp_path, store):
     kwargs = _job(tmp_path, store, env_id="NoSuchEnv-v0")
     with pytest.raises(Exception, match="NoSuchEnv"):
@@ -113,7 +122,8 @@ def test_smoke_study_end_to_end(tmp_path):
             "results_dir": str(tmp_path / "results"),
             "mlflow_root": str(tmp_path / "mlflow"),
             "analytic_csv": str(ANALYTIC_CSV),
-            "total_timesteps": 4096,
+            "tasks": {"Hopper-v5": {"total_timesteps": 4096}},
+            "tracker_plot_every": 2048,
             "ppo_kwargs": {"n_steps": 512},
             "eval_every": 2048,
             "eval_episodes": 1,
@@ -122,26 +132,28 @@ def test_smoke_study_end_to_end(tmp_path):
     )
     config = tmp_path / "config.yaml"
     config.write_text(yaml.safe_dump(cfg))
-    subprocess.run([sys.executable, str(SMOKE / "run.py"), "all", "--config", str(config)], check=True)
+    subprocess.run([sys.executable, "-m", "darb.arm_study", "all", "--config", str(config)], check=True)
 
     results = tmp_path / "results"
     outputs = [
         "comparison.csv",
+        "seed_blocks.csv",
         "timing.csv",
-        "learning_curves.png",
-        "shadow_kc_consecutive.png",
-        "shadow_kc_action.png",
-        "gradient_match.png",
-        "consecutive_vs_action.png",
+        "Hopper-v5/learning_curves.png",
+        "Hopper-v5/df_vs_bound.png",
+        "Hopper-v5/kc_error.png",
     ]
     for name in outputs:
         assert (results / name).is_file(), name
         assert (results / f"{name}.meta.json").is_file(), name
+    assert not (results / "aggregate.csv").exists()
     comparison = pd.read_csv(results / "comparison.csv")
     assert list(comparison["arm"]) == ["analytic"]
     assert set(comparison[["n_seeds", "default_n_seeds"]].iloc[0]) == {2}
     timing = pd.read_csv(results / "timing.csv")
-    assert {"with_callbacks_s", "without_s", "overhead_frac"} <= set(timing.columns)
+    assert {"with_callbacks_s", "without_s", "overhead_frac", "projected_overhead_frac", "peak_rss_mb"} <= set(
+        timing.columns
+    )
 
     client = MlflowClient(tracking_uri=tracking_uri(tmp_path / "mlflow"))
     exp = client.get_experiment_by_name(cfg["experiment"])
@@ -171,31 +183,3 @@ def test_run_job_end_retries_when_locked(tmp_path, store, monkeypatch):
     assert calls["n"] == 2
     assert (out / "run.json").exists()
     assert mlflow.active_run() is None
-
-
-def _smoke_module() -> Any:
-    import importlib.util
-
-    spec = importlib.util.spec_from_file_location("stage2_smoke_run", SMOKE / "run.py")
-    assert spec is not None and spec.loader is not None
-    mod = importlib.util.module_from_spec(spec)
-    # Dataclasses look their module up in sys.modules.
-    sys.modules[spec.name] = mod
-    spec.loader.exec_module(mod)
-    return mod
-
-
-def test_smoke_settings_store_analytic_csv_relative_to_repo_root(tmp_path):
-    mod = _smoke_module()
-    study = mod.load_study(SMOKE / "config.yaml")
-    kwargs = study.job_kwargs("default", 0)
-    rel = kwargs["tracker"]["analytic_csv"]
-    assert rel == "studies/analytic_gradients/results/analytic_bounds.csv"
-    # The stored relative path matches wherever the checkout lives; an absolute one from elsewhere does not.
-    stored = {k: kwargs[k] for k in mod.SETTINGS_KEYS}
-    (tmp_path / "run.json").write_text(json.dumps(stored))
-    mod.check_run(tmp_path, kwargs)
-    stored["tracker"] = {**stored["tracker"], "analytic_csv": "/old/checkout/" + rel}
-    (tmp_path / "run.json").write_text(json.dumps(stored))
-    with pytest.raises(mod.StaleRunError, match="tracker"):
-        mod.check_run(tmp_path, kwargs)

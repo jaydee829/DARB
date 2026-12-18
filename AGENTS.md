@@ -29,8 +29,9 @@ Planned stages:
   (or one subcommand: `probe-random`, `train-default`, `probe-trained`, `weights`, `train-arms`, `evaluate`,
   `figures`). Training beyond smoke size needs the code-review gate first.
 - Stage-2 smoke study (Hopper, 2 arms x 2 seeds, MLflow + tracker + eval):
-  `uv run python studies/stage2_smoke/run.py all --config studies/stage2_smoke/config.yaml` (or `train`, `analyze`,
-  `timing`). MLflow UI: `uv run mlflow ui --backend-store-uri sqlite:///mlflow/mlflow.db`.
+  `uv run python -m darb.arm_study all --config studies/stage2_smoke/config.yaml` (or `train`, `analyze`,
+  `timing`, `budget`; `--tasks` and `--seeds` narrow a run).
+  MLflow UI: `uv run mlflow ui --backend-store-uri sqlite:///mlflow/mlflow.db`.
 
 ## Working rules
 
@@ -44,7 +45,8 @@ Planned stages:
 
 - `src/darb/`: the reusable, tested package (DARB math, component wrappers and adapters, gradient probe, training,
   study aggregation, provenance).
-- `studies/<name>/`: one config + runner per study; `results/` (CSVs, figures, `.meta.json` sidecars) is
+- `studies/<name>/`: one config per study, plus a runner unless it is an arm-comparison study (a config of
+  `darb.arm_study`, no runner); `results/` (CSVs, figures, `.meta.json` sidecars) is
   committed, `data/` (probes, checkpoints) is gitignored and regenerable.
 
 ## Reference material (outside this repo, read-only)

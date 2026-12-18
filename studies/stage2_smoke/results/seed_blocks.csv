@@ -1,0 +1,2 @@
+task,arm,norm_start,norm_top,norm_auc_diff,norm_auc_diff_low,norm_auc_diff_high,norm_auc_ci_width,neither_improved,add_block
+Hopper-v5,analytic,125.8923203,142.5808955,-1.278560419,-2.710594456,0.1534736187,2.864068074,False,True

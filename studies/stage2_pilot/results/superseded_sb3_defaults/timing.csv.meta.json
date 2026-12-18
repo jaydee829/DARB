@@ -1,0 +1,19 @@
+{
+  "config_path": "/home/jaydee829/DARB/studies/stage2_pilot/config.yaml",
+  "config_sha256": "00db559dc0a3366854b1d1344cbd2d0c478521e9370ddaf4b6976c5593ff650f",
+  "file": "timing.csv",
+  "file_sha256": "f13a0b519b51c60b56dbbdf8670776948c9b55a21167d4e641a97c055c75c005",
+  "git_dirty": false,
+  "git_sha": "8c307113c7186f062891afdb94f90017e5191f38",
+  "python": "3.12.16",
+  "timestamp_utc": "2026-12-08T04:10:25+00:00",
+  "versions": {
+    "gymnasium": "1.4.0",
+    "highway-env": "1.12.2",
+    "mujoco": "4.1.0",
+    "numpy": "2.5.5",
+    "pandas": "3.1.2",
+    "stable-baselines3": "2.9.2",
+    "torch": "2.15.0+cpu"
+  }
+}

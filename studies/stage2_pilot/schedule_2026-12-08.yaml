@@ -1,0 +1,10 @@
+# One-off for the pilot restarted 2026-12-08 06:31: the author allowed full use (4 jobs) through Tuesday 2026-12-08, so the
+# usual weekday background window is dropped for Tuesday only. Otherwise identical to schedule.yaml.
+# Times must be quoted strings.
+default_jobs: 4
+windows:
+  - days: [mon, wed, thu, fri]
+    start: "06:00"
+    end: "17:00"
+    max_jobs: 2
+    low_priority: true

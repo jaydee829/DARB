@@ -183,6 +183,127 @@ def paired_stratified_bootstrap_iqm_diff(
     return _pooled_point(arm) - _pooled_point(default), float(lo), float(hi)
 
 
+def normalization_points(curves_by_arm: Mapping[str, np.ndarray], default_arm: str) -> tuple[float, float] | None:
+    """``(start, top)`` for per-task normalization, or None when no arm improves on the start.
+
+    ``start`` is the default arm's step-0 IQM. ``top`` is its final IQM when that is above ``start``; otherwise the
+    best final IQM over all arms, so a task where the default fails still gets a scale. Uses only IQM levels, never
+    the sign or size of an arm difference.
+    """
+    default = np.asarray(curves_by_arm[default_arm], dtype=float)
+    start, default_final = iqm(default[:, 0]), iqm(default[:, -1])
+    if default_final > start:
+        return start, default_final
+    best = max(iqm(np.asarray(c, dtype=float)[:, -1]) for c in curves_by_arm.values())
+    return (start, best) if best > start else None
+
+
+def per_seed_scores(curves: np.ndarray, steps: np.ndarray, budget: int) -> dict[str, np.ndarray]:
+    """Per-seed ``auc`` (see ``auc``) and ``final`` (last eval point) scores."""
+    curves = np.asarray(curves, dtype=float)
+    return {"auc": np.array([auc(steps, row, budget) for row in curves]), "final": curves[:, -1]}
+
+
+def seed_block_row(
+    curves_by_arm: Mapping[str, np.ndarray],
+    steps: np.ndarray,
+    budget: int,
+    default_arm: str,
+    arm: str,
+    max_width: float,
+    n_resamples: int = N_RESAMPLES,
+    rng_seed: int = RNG_SEED,
+    ci: float = CI,
+) -> dict:
+    """Normalized paired AUC difference for one arm, with the pre-registered extra-seed-block decision.
+
+    ``add_block`` depends only on the CI width (or on no scale existing), never on the sign or size of the
+    difference.
+    """
+    points = normalization_points(curves_by_arm, default_arm)
+    nan = float("nan")
+    if points is None:
+        return {
+            "arm": arm,
+            "norm_start": nan,
+            "norm_top": nan,
+            "norm_auc_diff": nan,
+            "norm_auc_diff_low": nan,
+            "norm_auc_diff_high": nan,
+            "norm_auc_ci_width": nan,
+            "neither_improved": True,
+            "add_block": True,
+        }
+    start, top = points
+    d_auc = normalize(per_seed_scores(curves_by_arm[default_arm], steps, budget)["auc"], start, top)
+    a_auc = normalize(per_seed_scores(curves_by_arm[arm], steps, budget)["auc"], start, top)
+    diff, lo, hi = paired_bootstrap_iqm_diff(d_auc, a_auc, n_resamples, rng_seed, ci)
+    width = hi - lo
+    return {
+        "arm": arm,
+        "norm_start": start,
+        "norm_top": top,
+        "norm_auc_diff": diff,
+        "norm_auc_diff_low": lo,
+        "norm_auc_diff_high": hi,
+        "norm_auc_ci_width": width,
+        "neither_improved": False,
+        "add_block": bool(width > max_width),
+    }
+
+
+def aggregate_rows(
+    tasks: Mapping[str, tuple[np.ndarray, Mapping[str, np.ndarray], int]],
+    default_arm: str,
+    n_resamples: int = N_RESAMPLES,
+    rng_seed: int = RNG_SEED,
+    ci: float = CI,
+) -> list[dict]:
+    """Cross-task pooled IQM of normalized AUC and final return, one row per metric and arm.
+
+    ``tasks`` maps a task to ``(steps, curves_by_arm, budget)``. Tasks with no normalization scale are excluded
+    and listed in ``excluded_tasks``. The default arm's ``diff*`` columns are NaN.
+    """
+    nan = float("nan")
+    scores: dict[str, dict[str, dict[str, np.ndarray]]] = {"auc": {}, "final": {}}
+    excluded = []
+    arms: list[str] = []
+    for task, (steps, curves_by_arm, budget) in tasks.items():
+        points = normalization_points(curves_by_arm, default_arm)
+        if points is None:
+            excluded.append(task)
+            continue
+        arms = list(curves_by_arm)
+        for arm, curves in curves_by_arm.items():
+            for metric, raw in per_seed_scores(curves, steps, budget).items():
+                scores[metric].setdefault(arm, {})[task] = normalize(raw, *points)
+    rows = []
+    for metric, by_arm in scores.items():
+        for arm in arms:
+            point, low, high = stratified_bootstrap_iqm(by_arm[arm], n_resamples, rng_seed, ci)
+            if arm == default_arm:
+                d = d_lo = d_hi = nan
+            else:
+                d, d_lo, d_hi = paired_stratified_bootstrap_iqm_diff(
+                    by_arm[default_arm], by_arm[arm], n_resamples, rng_seed, ci
+                )
+            rows.append(
+                {
+                    "metric": metric,
+                    "arm": arm,
+                    "iqm": point,
+                    "low": low,
+                    "high": high,
+                    "diff": d,
+                    "diff_low": d_lo,
+                    "diff_high": d_hi,
+                    "n_tasks": len(by_arm[arm]),
+                    "excluded_tasks": ";".join(sorted(excluded)),
+                }
+            )
+    return rows
+
+
 def signed_rank(default: ArrayLike, arm: ArrayLike) -> tuple[float, float]:
     """Wilcoxon signed-rank on per-seed paired differences: ``(statistic, p-value)``.
 

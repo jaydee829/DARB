@@ -1,0 +1,5 @@
+task,arm,norm_start,norm_top,norm_auc_diff,norm_auc_diff_low,norm_auc_diff_high,norm_auc_ci_width,neither_improved,add_block
+Hopper-v5,analytic,111.952919,2807.584194,-0.02258389416,-0.4220359446,0.2292694448,0.6513053894,False,True
+Walker2d-v5,analytic,64.29044916,3797.053562,-0.116555479,-0.2861174496,0.06745772156,0.3535751712,False,True
+HalfCheetah-v5,analytic,-374.800541,6066.094064,-0.05376104284,-0.1893880034,0.04805596842,0.2374439719,False,False
+Ant-v5,analytic,992.7699303,1790.027833,-1.169924731,-2.047792763,-0.135278378,1.912514385,False,True

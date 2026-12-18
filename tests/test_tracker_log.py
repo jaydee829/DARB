@@ -1,3 +1,4 @@
+import struct
 import warnings
 from pathlib import Path
 
@@ -10,12 +11,15 @@ from darb.tracker_log import (
     KINDS,
     STATS,
     VARIANTS,
+    DecayedMaxFront,
+    IncrementalSummary,
     TrackerLog,
     action_abs_df,
     analytic_reference,
     consecutive_abs_df,
     decayed_max,
     load_log,
+    percentile_sorted,
     pooled,
     save_log,
     sparse_event_mask,
@@ -161,3 +165,167 @@ def test_analytic_reference_hopper():
     assert ref["forward"]["range"] == pytest.approx(2 * 40.46162765, rel=1e-9)
     assert ref["forward"]["k_c"] == pytest.approx(0.9929372327)
     assert "survive" not in ref
+
+
+def _same(a: float, b: float) -> bool:
+    """Bit-for-bit equality, with NaN equal to NaN."""
+    if np.isnan(a) and np.isnan(b):
+        return True
+    return struct.pack("<d", a) == struct.pack("<d", b)
+
+
+def assert_dicts_identical(got: dict[str, float], want: dict[str, float], where: str) -> None:
+    assert list(got) == list(want), where
+    bad = [k for k in want if not _same(got[k], want[k])]
+    assert not bad, f"{where}: {[(k, got[k], want[k]) for k in bad[:5]]}"
+
+
+def random_log(seed: int) -> tuple[TrackerLog, dict[str, float]]:
+    """A log with 2-3 dense and 0-1 sparse components, one dense component constant, coarse values for ties."""
+    rng = np.random.default_rng(seed)
+    T, E = int(rng.integers(40, 160)), int(rng.integers(1, 5))
+    n_dense, n_sparse = int(rng.integers(2, 4)), int(rng.integers(0, 2))
+    names = [f"d{i}" for i in range(n_dense)] + ["survive"] * n_sparse
+    kinds = ["dense"] * n_dense + ["sparse"] * n_sparse
+    f = rng.normal(size=(T, E, len(names)))
+    f = np.round(f * 4) / 4 if seed % 2 else f  # coarse grid on odd seeds: many ties
+    f0 = f + rng.normal(scale=0.1, size=f.shape)
+    f[..., 1] = 0.5  # constant dense component: zero range, NaN k_c
+    f0[..., 1] = 0.5
+    if n_sparse:
+        f[..., -1] = (rng.random((T, E)) < 0.9).astype(float)
+        f0[..., -1] = f[..., -1]
+    term = rng.random((T, E)) < 0.05
+    trunc = ~term & (rng.random((T, E)) < 0.03)
+    log = TrackerLog(names, kinds, f.astype(np.float32), f0.astype(np.float32), term, trunc, 0.01, 0)
+    ranges = {n: float(rng.uniform(0.5, 3.0)) for n in names[:n_dense]}
+    return log, ranges
+
+
+def uneven_uptos(T: int, rng: np.random.Generator) -> list[int]:
+    out, u = [1], 1
+    while u < T:
+        u = min(T, u + int(rng.choice([1, 1, 2, 7, 23])))
+        out.append(u)
+    return out
+
+
+@pytest.mark.parametrize("seed", range(8))
+@pytest.mark.parametrize("from_zero", [False, True])
+@pytest.mark.parametrize("with_ranges", [False, True])
+def test_incremental_summary_equals_summarize(seed, from_zero, with_ranges):
+    log, ranges = random_log(seed)
+    analytic = ranges if with_ranges else None
+    inc = IncrementalSummary(log.names, log.kinds, half_life=17, analytic_ranges=analytic)
+    prev = 0
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        for upto in uneven_uptos(len(log.f), np.random.default_rng(seed + 100)):
+            start = 0 if from_zero else prev
+            got = inc.update(log, upto, rollout_start=start)
+            want = summarize(log, upto, 17, analytic, rollout_start=start)
+            assert_dicts_identical(got, want, f"seed={seed} upto={upto}")
+            prev = upto
+
+
+def test_incremental_summary_at_zero_rows_and_repeated_upto():
+    log, _ = random_log(0)
+    inc = IncrementalSummary(log.names, log.kinds, half_life=5, analytic_ranges=None)
+    for upto in (0, 0, 3, 3, 10):
+        assert_dicts_identical(inc.update(log, upto), summarize(log, upto, 5, None), f"upto={upto}")
+
+
+def test_incremental_summary_rollout_start_inside_earlier_rows():
+    log, ranges = random_log(3)
+    inc = IncrementalSummary(log.names, log.kinds, half_life=9, analytic_ranges=ranges)
+    for upto, start in ((10, 0), (30, 10), (50, 20), (60, 60), (70, 75)):
+        assert_dicts_identical(inc.update(log, upto, start), summarize(log, upto, 9, ranges, start), f"{upto}")
+
+
+def test_incremental_summary_follows_a_growing_buffer():
+    """The callback passes a fresh view of a buffer that grows, so each call sees a longer log."""
+    log, ranges = random_log(4)
+    inc = IncrementalSummary(log.names, log.kinds, half_life=9, analytic_ranges=ranges)
+    prev = 0
+    for upto in (5, 6, 20, len(log.f)):
+        view = TrackerLog(
+            log.names, log.kinds, log.f[:upto].copy(), log.f0[:upto].copy(), log.terminated[:upto].copy(),
+            log.truncated[:upto].copy(), log.dt, log.timestep0,
+        )  # fmt: skip
+        assert_dicts_identical(inc.update(view, upto, prev), summarize(log, upto, 9, ranges, prev), f"{upto}")
+        prev = upto
+
+
+def test_incremental_summary_rejects_bad_calls():
+    log, _ = random_log(0)
+    inc = IncrementalSummary(log.names, log.kinds, half_life=5, analytic_ranges=None)
+    inc.update(log, 10)
+    with pytest.raises(ValueError, match="upto"):
+        inc.update(log, 9)
+    with pytest.raises(ValueError, match="upto"):
+        inc.update(log, len(log.f) + 1)
+    renamed = TrackerLog(["x", *log.names[1:]], log.kinds, log.f, log.f0, log.terminated, log.truncated, 0.01, 0)
+    with pytest.raises(ValueError, match="names"):
+        inc.update(renamed, 12)
+    rekinded = TrackerLog(log.names, ["sparse"] * len(log.kinds), log.f, log.f0, log.terminated, log.truncated, 0.01, 0)
+    with pytest.raises(ValueError, match="kinds"):
+        inc.update(rekinded, 12)
+    narrower = TrackerLog(
+        log.names, log.kinds, log.f[:, :1], log.f0[:, :1], log.terminated[:, :1], log.truncated[:, :1], 0.01, 0
+    )
+    if log.f.shape[1] > 1:
+        with pytest.raises(ValueError, match="env"):
+            inc.update(narrower, 12)
+    with pytest.raises(ValueError, match="rollout_start"):
+        inc.update(log, 12, rollout_start=-1)
+
+
+def _front_matches_closed_form(x: np.ndarray, half_life: int, chunks: list[int]) -> None:
+    front = DecayedMaxFront()
+    start = 0
+    for size in chunks:
+        if start >= x.size:
+            break
+        front.push(x[start : start + size], start)
+        start = min(start + size, x.size)
+        got, want = front.value(start, half_life), decayed_max(x[:start], half_life)
+        assert _same(got, want), (start, got, want)
+
+
+@pytest.mark.parametrize(
+    "x",
+    [
+        np.array([3.0, 3.0, 3.0, 2.0, 2.0, 3.0, 1.0, 1.0]),  # ties
+        np.array([np.nan, np.nan, 1.0, np.nan, np.nan, np.nan, 0.5, np.nan]),  # NaN runs
+        np.array([np.nan, np.nan, np.nan]),  # never finite
+        np.array([5.0, 4.0, 3.0, 2.0, 1.0, 0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0]),  # down then up
+        np.array([0.0, 0.0, np.inf, 1.0, np.inf, 0.0]),  # zeros and infinities
+    ],
+)
+@pytest.mark.parametrize("chunk", [1, 2, 5])
+def test_decayed_max_front_equals_closed_form(x, chunk):
+    _front_matches_closed_form(x, 3, [chunk] * -(-x.size // chunk))
+
+
+def test_decayed_max_front_random_near_ties():
+    rng = np.random.default_rng(7)
+    x = 1.0 + rng.integers(0, 4, size=3000) * 1e-12  # many exact ties and near-ties
+    x[rng.random(3000) < 0.1] = np.nan
+    _front_matches_closed_form(x, 40, list(rng.integers(1, 90, size=200)))
+
+
+def test_decayed_max_front_stays_small_on_iid_data():
+    rng = np.random.default_rng(0)
+    front = DecayedMaxFront()
+    front.push(rng.random(100_000), 0)
+    assert len(front) < 60
+
+
+@pytest.mark.parametrize("q", [95, 99])
+def test_percentile_sorted_equals_numpy(q):
+    rng = np.random.default_rng(q)
+    sizes = [*range(1, 260), 1_000, 4_097, 65_537]
+    for n in sizes:
+        x = rng.exponential(size=n) if n % 3 else np.round(rng.exponential(size=n), 1)
+        s = np.sort(x)
+        assert _same(percentile_sorted(s, q), float(np.percentile(x, q))), n

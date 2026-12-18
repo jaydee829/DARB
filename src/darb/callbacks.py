@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import csv
+import time
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -16,9 +17,11 @@ from stable_baselines3.common.callbacks import BaseCallback
 from stable_baselines3.common.vec_env import DummyVecEnv
 
 from darb.provenance import REPO_ROOT, _sha256
-from darb.tracker_log import TrackerLog, analytic_reference, save_log, summarize
+from darb.tracker_log import IncrementalSummary, TrackerLog, analytic_reference, save_log
 from darb.tracking import write_or_warn
 from darb.training import component_env, make_env
+
+SUMMARY_TIMING = "summary_timing.csv"
 
 
 def _layout(model: Any) -> tuple[int, ...]:
@@ -40,6 +43,7 @@ class GradientTracker(BaseCallback):
 
     Attributes:
         log: The run's ``TrackerLog``, set at the end of training.
+        summary_times: ``(rows, seconds)`` per rollout whose summary ran, timing the summary update alone.
     """
 
     def __init__(
@@ -82,6 +86,8 @@ class GradientTracker(BaseCallback):
         self._truncated = np.empty_like(self._terminated)
         self._rows = 0
         self._rollout_start = 0
+        self.summary_times: list[tuple[int, float]] = []
+        self._summary: IncrementalSummary
 
     def _init_callback(self) -> None:
         base = self.training_env.unwrapped
@@ -136,6 +142,8 @@ class GradientTracker(BaseCallback):
         self._rows = 0
         self._allocate(-(-remaining // n) + slack)
         self._rollout_start = 0
+        self.summary_times = []
+        self._summary = IncrementalSummary(self._names, self._kinds, self.half_life, self.analytic_ranges)
         if self.analytic_csv is not None and mlflow.active_run() is not None:
             sha = _sha256(self.analytic_csv)
             write_or_warn(lambda: mlflow.set_tag("analytic_csv_sha256", sha))
@@ -179,7 +187,9 @@ class GradientTracker(BaseCallback):
         rows = self._rows
         if self.log_to_mlflow and mlflow.active_run() is not None:
             log = self._build_log()
-            metrics = summarize(log, rows, self.half_life, self.analytic_ranges, rollout_start=self._rollout_start)
+            t0 = time.perf_counter()
+            metrics = self._summary.update(log, rows, rollout_start=self._rollout_start)
+            self.summary_times.append((rows, time.perf_counter() - t0))
             step = self.num_timesteps
             write_or_warn(lambda: mlflow.log_metrics(metrics, step=step))
         self._rollout_start = rows
@@ -188,8 +198,14 @@ class GradientTracker(BaseCallback):
         self.log = self._build_log()
         self.out_path.parent.mkdir(parents=True, exist_ok=True)
         save_log(self.log, self.out_path)
+        with open(self.out_path.parent / SUMMARY_TIMING, "w", newline="") as fh:
+            writer = csv.writer(fh)
+            writer.writerow(["rows", "summary_s"])
+            writer.writerows(self.summary_times)
         for shadow in self._shadows:
             shadow.close()
+        # The sorted series take ~0.3-0.4 GB at pilot length; jobs share RAM, so drop them once training ends.
+        self._summary = IncrementalSummary(self._names, self._kinds, self.half_life, self.analytic_ranges)
 
 
 class LearningCurveEval(BaseCallback):
