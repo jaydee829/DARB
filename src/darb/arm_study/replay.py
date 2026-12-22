@@ -1,0 +1,263 @@
+"""Replay of alternative online weight rules on the tracker logs of stored runs, without training.
+
+Every stored run logs each step's reward components, so the weights a rule would have set can be recomputed from the
+log alone. Statistics come from ``IncrementalSummary`` (the ``exclude_sparse_events`` variant and the observed ranges),
+updated after every rollout; the naive rule equals the live one of ``darb.online``.
+"""
+
+from __future__ import annotations
+
+import math
+import multiprocessing
+from collections.abc import Mapping, Sequence
+from concurrent.futures import ProcessPoolExecutor, as_completed
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pandas as pd
+
+from darb.arm_study.config import DEFAULT_ARM, Study, check_run
+from darb.online_rule import RunningStats, even_weights, smoothing_factor, target_weights
+from darb.tracker_log import IncrementalSummary, TrackerLog, load_log
+from darb.training import RUN_INFO, component_env, make_env
+
+SCHEDULES = ("naive", "average_20k", "running_mean", "freeze_100k", "freeze_400k")
+REPLAY_STATS = ("max", "p99", "decayed_max")
+CHANGE_KINDS = ("consecutive", "action")
+FREEZE_STEPS = {"freeze_100k": 100_000, "freeze_400k": 400_000}
+AVERAGE_HALF_LIFE = 20_000
+JUMP_AFTER = 40_960
+# 10% in log ratio, the tolerance of ``settle_step``.
+SETTLE_TOLERANCE = 0.1
+REPLAY_FILE = "weight_replay"
+
+NOTES = (
+    "Each row replays one weight rule on the stored tracker logs of the default arm, using the observed range of "
+    "every component and the chosen statistic of the chosen change kind (sparse-event steps excluded), updated "
+    "after every rollout. The first rollout stands in for the warm-up: the even starting weights of average_20k and "
+    "running_mean come from its ranges. average_20k moves the applied weights towards the naive target with a "
+    "20,000-step half-life; running_mean is the cumulative mean of the even start and every target so far; "
+    "freeze_100k and freeze_400k follow the naive rule until that step and then keep the first weights set at or "
+    "after it. Columns are medians over seeds; n_seeds is the number of seeds. "
+    "final_weight: the applied weight of the component after the last update. "
+    "final_ratio: that weight divided by the first dense component's weight (empty for the first component). "
+    "largest_jump_after_40960: over updates after step 40,960, the largest change between consecutive updates of "
+    "the ratio to the first dense component, as exp(max |difference of log ratio|) - 1; NaN if any seed has no such "
+    "update. settle_step: the step of the first update after the last one whose log ratio is more than 0.1 from the "
+    "log of the naive rule's final ratio for the same change kind and statistic; 0 if never outside, NaN if "
+    "outside at the end (or in any seed)."
+)
+
+
+def largest_jump(ratio: np.ndarray, steps: np.ndarray, after: int = JUMP_AFTER) -> float:
+    """Largest relative change of ``ratio`` between consecutive updates, over updates later than ``after`` steps.
+
+    Args:
+        ratio: Weight ratio at each update, shape ``(U,)``.
+        steps: Training step of each update, shape ``(U,)``.
+        after: Only updates at a step above this count.
+
+    Returns:
+        ``exp(max |diff log ratio|) - 1``, or NaN when no update is later than ``after``.
+    """
+    later = np.flatnonzero(steps > after)
+    later = later[later > 0]
+    if not later.size:
+        return float("nan")
+    diff = np.abs(np.diff(np.log(ratio)))[later - 1]
+    return float(np.expm1(diff.max()))
+
+
+def settle_step(ratio: np.ndarray, reference: float, steps: np.ndarray) -> float:
+    """Step after which ``ratio`` stays within ``SETTLE_TOLERANCE`` (in log) of ``reference``.
+
+    Args:
+        ratio: Weight ratio at each update, shape ``(U,)``.
+        reference: The ratio to settle on.
+        steps: Training step of each update, shape ``(U,)``.
+
+    Returns:
+        The step of the first update after the last one outside the tolerance; 0 if none is outside; NaN if the
+        last update is outside.
+    """
+    outside = np.flatnonzero(np.abs(np.log(ratio) - math.log(reference)) > SETTLE_TOLERANCE)
+    if not outside.size:
+        return 0.0
+    if outside[-1] == len(ratio) - 1:
+        return float("nan")
+    return float(steps[outside[-1] + 1])
+
+
+def _stats_from(names: Sequence[str], lo: np.ndarray, hi: np.ndarray, df: np.ndarray) -> RunningStats:
+    """A ``RunningStats`` holding the given extremes, so the live rule's own functions compute the weights."""
+    stats = RunningStats(names, ["dense"] * len(names))
+    stats.f_min, stats.f_max, stats.max_abs_df = lo, hi, df
+    return stats
+
+
+def _weights(stats: RunningStats, k_gym: Mapping[str, float], statistic: str, kind: str) -> np.ndarray:
+    for name, value in zip(stats.dense, stats.max_abs_df, strict=True):
+        if not (np.isfinite(value) and value > 0):
+            raise ValueError(f"{kind} {statistic} of component {name!r} is {value}, so no weight can be set")
+    target = target_weights(stats, k_gym)
+    return np.array([target[n] for n in stats.dense])
+
+
+def _schedule_weights(
+    schedule: str, targets: np.ndarray, even: np.ndarray, steps: np.ndarray, factor: float
+) -> np.ndarray:
+    """Applied weights after each update, shape ``(U, n)``, for ``schedule`` given the naive targets."""
+    if schedule == "naive":
+        return targets
+    if schedule == "running_mean":
+        return (even + np.cumsum(targets, axis=0)) / (np.arange(len(targets)) + 2)[:, None]
+    if schedule == "average_20k":
+        applied, out = even, []
+        for t in targets:
+            applied = applied + factor * (t - applied)
+            out.append(applied)
+        return np.array(out)
+    frozen = np.flatnonzero(steps >= FREEZE_STEPS[schedule])
+    if not frozen.size:
+        return targets
+    return np.vstack([targets[: frozen[0]], np.repeat(targets[frozen[:1]], len(targets) - frozen[0], axis=0)])
+
+
+def replay_run(log: TrackerLog, k_gym: Mapping[str, float], rollout_rows: int, half_life: int) -> pd.DataFrame:
+    """Replays every rule on one run's log.
+
+    Args:
+        log: The run's tracker log.
+        k_gym: Each dense component's environment default weight, which sizes the total reward ``K``.
+        rollout_rows: Log rows (vectorized steps) per rollout.
+        half_life: Half-life in pooled steps of the decayed maximum.
+
+    Returns:
+        One row per change kind, statistic, schedule and dense component with ``final_weight``, ``final_ratio``,
+        ``largest_jump_after_40960`` and ``settle_step``; the ratio columns are NaN for the first dense component.
+
+    Raises:
+        ValueError: If the log is not a whole number of rollouts, or a statistic is zero or not finite at an
+            update (the message names the change kind, statistic and component).
+    """
+    rows, n_envs = log.f.shape[:2]
+    if rows % rollout_rows:
+        raise ValueError(f"{rows} log rows are not a whole number of {rollout_rows}-row rollouts")
+    dense = [n for n, k in zip(log.names, log.kinds, strict=True) if k == "dense"]
+    summary = IncrementalSummary(log.names, log.kinds, half_life, None)
+    n_updates = rows // rollout_rows
+    steps = log.timestep0 + np.arange(1, n_updates + 1) * rollout_rows * n_envs
+    lo, hi = np.zeros(len(dense)), np.zeros(len(dense))
+    stat_keys = [(kind, stat) for kind in CHANGE_KINDS for stat in REPLAY_STATS]
+    targets = {key: np.empty((n_updates, len(dense))) for key in stat_keys}
+    even = np.empty(len(dense))
+    for u in range(n_updates):
+        out = summary.update(log, (u + 1) * rollout_rows, rollout_start=u * rollout_rows)
+        hi = np.array([out[f"tracker/range/{n}"] for n in dense])
+        for kind, stat in stat_keys:
+            df = np.array([out[f"tracker/{kind}/exclude_sparse_events/{stat}/{n}"] for n in dense])
+            stats = _stats_from(dense, lo, hi, df)
+            if u == 0:
+                even[:] = [even_weights(stats, k_gym)[n] for n in dense]
+            targets[kind, stat][u] = _weights(stats, k_gym, stat, kind)
+    factor = smoothing_factor(rollout_rows * n_envs, AVERAGE_HALF_LIFE)
+    records = []
+    for kind, stat in stat_keys:
+        applied = {s: _schedule_weights(s, targets[kind, stat], even, steps, factor) for s in SCHEDULES}
+        reference = applied["naive"][-1] / applied["naive"][-1, 0]
+        for schedule in SCHEDULES:
+            w = applied[schedule]
+            for c, name in enumerate(dense):
+                record = {
+                    "change_kind": kind,
+                    "statistic": stat,
+                    "schedule": schedule,
+                    "component": name,
+                    "final_weight": w[-1, c],
+                    "final_ratio": float("nan"),
+                    "largest_jump_after_40960": float("nan"),
+                    "settle_step": float("nan"),
+                }
+                if c:
+                    ratio = w[:, c] / w[:, 0]
+                    record["final_ratio"] = ratio[-1]
+                    record["largest_jump_after_40960"] = largest_jump(ratio, steps)
+                    record["settle_step"] = settle_step(ratio, reference[c], steps)
+                records.append(record)
+    return pd.DataFrame.from_records(records)
+
+
+def default_weights(task: str, env_kwargs: Mapping[str, Any]) -> dict[str, float]:
+    """The environment's own weight of each dense component of ``task``."""
+    env = make_env(task, **env_kwargs)
+    try:
+        return {s.name: s.weight for s in component_env(env).specs if s.kind == "dense"}
+    finally:
+        env.close()
+
+
+def _replay_file(
+    task: str, seed: int, tracker: Path, k_gym: Mapping[str, float], rollout_rows: int, half_life: int
+) -> pd.DataFrame:
+    try:
+        return replay_run(load_log(tracker), k_gym, rollout_rows, half_life)
+    except ValueError as err:
+        raise ValueError(f"{task} seed {seed}: {err}") from err
+
+
+def _default_runs(study: Study, task: str) -> dict[int, Path]:
+    """Finished default-arm run dirs of ``task`` by seed, each checked against the config."""
+    found = (study.runs_root(DEFAULT_ARM) / task / DEFAULT_ARM).glob(f"seed*/{RUN_INFO}")
+    seeds = sorted(int(p.parent.name.removeprefix("seed")) for p in found)
+    if not seeds:
+        raise FileNotFoundError(f"no complete {DEFAULT_ARM} {task} runs under {study.runs_root(DEFAULT_ARM)}")
+    dirs = {s: study.run_dir(task, DEFAULT_ARM, s) for s in seeds}
+    for seed, run_dir in dirs.items():
+        check_run(run_dir, study.job_kwargs(task, DEFAULT_ARM, seed))
+    return dirs
+
+
+def _median(series: pd.Series) -> float:
+    return float(series.median(skipna=False))
+
+
+def cmd_replay(study: Study, tasks: Sequence[str]) -> None:
+    """Replays every rule on the default arm's runs of ``tasks`` and writes ``results/weight_replay.csv``.
+
+    Needs only the default arm's runs, so it can run before any online training. One worker process per run, at
+    most ``jobs`` at once, because the percentile state of a long log is large.
+
+    Args:
+        study: The loaded study.
+        tasks: Tasks to replay.
+
+    Raises:
+        FileNotFoundError: If a task has no finished default run.
+    """
+    runs = {task: _default_runs(study, task) for task in tasks}
+    half_life = int(study.cfg["half_life"])
+    n_envs = int(study.cfg["n_envs"])
+    spawn = multiprocessing.get_context("spawn")
+    frames = []
+    with ProcessPoolExecutor(int(study.cfg["jobs"]), mp_context=spawn, max_tasks_per_child=1) as pool:
+        futures = {}
+        for task in tasks:
+            k_gym = default_weights(task, dict(study.cfg["tasks"][task].get("env_kwargs") or {}))
+            rollout_rows = study.rollout(task) // n_envs
+            for seed, run_dir in runs[task].items():
+                job = pool.submit(_replay_file, task, seed, run_dir / "tracker.npz", k_gym, rollout_rows, half_life)
+                futures[job] = (task, seed)
+        for job in as_completed(futures):
+            task, seed = futures[job]
+            frames.append(job.result().assign(task=task, seed=seed))
+            print(f"[replay] {task} seed {seed} done ({len(frames)}/{len(futures)})", flush=True)
+    table = pd.concat(frames, ignore_index=True)
+    keys = ["task", "change_kind", "statistic", "schedule", "component"]
+    metrics = ["final_weight", "final_ratio", "largest_jump_after_40960", "settle_step"]
+    grouped = table.groupby(keys, sort=False)
+    out = grouped[metrics].agg(_median)
+    out["n_seeds"] = grouped.seed.nunique()
+    order = {t: i for i, t in enumerate(tasks)}
+    out = out.reset_index().sort_values("task", key=lambda s: s.map(order), kind="stable")
+    study.table(out, REPLAY_FILE, notes=NOTES)

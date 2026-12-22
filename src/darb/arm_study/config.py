@@ -175,8 +175,8 @@ class Study:
             "mlflow_root": str(self.mlflow_root) if self.mlflow_root is not None else None,
         }
 
-    def table(self, df: pd.DataFrame, name: str) -> None:
-        write_table(df, self.results / f"{name}.csv", self.config_path)
+    def table(self, df: pd.DataFrame, name: str, notes: str | None = None) -> None:
+        write_table(df, self.results / f"{name}.csv", self.config_path, notes=notes)
 
     def figure(self, fig: Figure, name: str) -> None:
         out = self.results / f"{name}.png"

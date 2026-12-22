@@ -60,13 +60,16 @@ def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def write_meta(path: Path, config_path: Path, packages: Sequence[str] = DEFAULT_PACKAGES) -> Path:
+def write_meta(
+    path: Path, config_path: Path, packages: Sequence[str] = DEFAULT_PACKAGES, notes: str | None = None
+) -> Path:
     """Writes ``<path>.meta.json`` describing what produced ``path``.
 
     Args:
         path: The result file, already written.
         config_path: The study config used.
         packages: Distribution names whose versions are recorded.
+        notes: Free text describing the file (e.g. column definitions); written only when given.
 
     Returns:
         The sidecar path.
@@ -83,12 +86,20 @@ def write_meta(path: Path, config_path: Path, packages: Sequence[str] = DEFAULT_
         "versions": package_versions(packages),
         "timestamp_utc": datetime.now(UTC).isoformat(timespec="seconds"),
     }
+    if notes is not None:
+        meta["notes"] = notes
     meta_path = path.with_name(path.name + ".meta.json")
     meta_path.write_text(json.dumps(meta, indent=2, sort_keys=True) + "\n")
     return meta_path
 
 
-def write_table(df: pd.DataFrame, path: Path, config_path: Path, packages: Sequence[str] = DEFAULT_PACKAGES) -> None:
+def write_table(
+    df: pd.DataFrame,
+    path: Path,
+    config_path: Path,
+    packages: Sequence[str] = DEFAULT_PACKAGES,
+    notes: str | None = None,
+) -> None:
     """Writes ``df`` as CSV with fixed float formatting, plus its provenance sidecar.
 
     Args:
@@ -96,8 +107,9 @@ def write_table(df: pd.DataFrame, path: Path, config_path: Path, packages: Seque
         path: Destination CSV path.
         config_path: The study config used.
         packages: Distribution names whose versions are recorded.
+        notes: Free text for the sidecar, e.g. column definitions.
     """
     path.parent.mkdir(parents=True, exist_ok=True)
     # Fixed precision so reruns diff cleanly and CSVs do not depend on float repr details.
     df.to_csv(path, index=False, float_format="%.10g", lineterminator="\n")
-    write_meta(path, config_path, packages)
+    write_meta(path, config_path, packages, notes)
