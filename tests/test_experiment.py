@@ -5,12 +5,16 @@ from pathlib import Path
 from typing import Any
 
 import mlflow
+import numpy as np
 import pandas as pd
 import pytest
 import yaml
 from mlflow.tracking import MlflowClient
 
+from darb.callbacks import VALUE_DIAGNOSTICS
 from darb.experiment import run_job
+from darb.online import SCHEDULE_FILE, OnlineConfig
+from darb.online_rule import DegenerateComponentError
 from darb.tracking import tracking_uri
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -183,3 +187,71 @@ def test_run_job_end_retries_when_locked(tmp_path, store, monkeypatch):
     assert calls["n"] == 2
     assert (out / "run.json").exists()
     assert mlflow.active_run() is None
+
+
+_ONLINE = {"smoothing_half_life": None, "warmup_steps": 64, "warmup_seed_base": 2_000_000, "rule": OnlineConfig().rule}
+
+
+def test_run_job_online_writes_schedule_and_settings(tmp_path, store):
+    out = Path(run_job(**_job(tmp_path, store, weights={}, online=_ONLINE)))
+
+    for name in (SCHEDULE_FILE, VALUE_DIAGNOSTICS, "tracker.npz", "eval.csv", "run.json"):
+        assert (out / name).is_file(), name
+    info = json.loads((out / "run.json").read_text())
+    assert info["online"] == _ONLINE
+    assert set(info["online"]) == {"smoothing_half_life", "warmup_steps", "warmup_seed_base", "rule"}
+    _, run = _only_run(store)
+    assert run.info.status == "FINISHED"
+    assert run.data.params["online.warmup_steps"] == "64"
+    assert any(k.startswith("online/applied/") for k in run.data.metrics)
+
+
+def test_run_job_online_resolves_defaults_into_run_json(tmp_path, store):
+    out = Path(run_job(**_job(tmp_path, store, weights={}, online={"warmup_steps": 64})))
+    assert json.loads((out / "run.json").read_text())["online"] == _ONLINE
+
+
+def test_run_job_online_rejects_fixed_weights(tmp_path, store):
+    kwargs = _job(tmp_path, store, weights={"forward": 1.0}, online=_ONLINE)
+    with pytest.raises(ValueError, match="weights"):
+        run_job(**kwargs)
+    assert not Path(kwargs["out_dir"]).exists()
+
+
+def test_run_job_online_rejects_unknown_key_before_training(tmp_path, store):
+    kwargs = _job(tmp_path, store, weights={}, online={"warmup": 64})
+    with pytest.raises(TypeError, match="warmup"):
+        run_job(**kwargs)
+    assert not Path(kwargs["out_dir"]).exists()
+
+
+def test_run_job_offline_records_null_online(tmp_path, store):
+    out = Path(run_job(**_job(tmp_path, store)))
+    assert json.loads((out / "run.json").read_text())["online"] is None
+    assert not (out / SCHEDULE_FILE).exists()
+    _, run = _only_run(store)
+    assert not any(k.startswith("online.") for k in run.data.params)
+    assert (out / VALUE_DIAGNOSTICS).is_file()
+
+
+def test_run_job_degenerate_term_fails_the_job(tmp_path, store, monkeypatch):
+    # A warm-up that never moves the component leaves a zero range; the run must fail, not fall back.
+    monkeypatch.setattr("darb.online.run_warmup", _frozen_warmup)
+    kwargs = _job(tmp_path, store, weights={}, online=_ONLINE)
+    with pytest.raises(DegenerateComponentError, match="forward"):
+        run_job(**kwargs)
+    _, run = _only_run(store)
+    assert run.info.status == "FAILED"
+    out = Path(kwargs["out_dir"])
+    assert not out.exists()
+    assert not out.with_name(out.name + ".tmp").exists()
+
+
+def _frozen_warmup(model, env_id, env_kwargs, config, seed):
+    from darb.online_rule import RunningStats
+    from darb.training import component_env, make_env
+
+    specs = component_env(make_env(env_id, **env_kwargs)).specs
+    stats = RunningStats([s.name for s in specs], [s.kind for s in specs])
+    stats.push(np.zeros((1, len(specs))), np.array([False]))
+    return stats

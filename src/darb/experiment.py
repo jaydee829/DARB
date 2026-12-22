@@ -8,13 +8,15 @@ from __future__ import annotations
 
 import json
 import shutil
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
 import mlflow
 from mlflow.tracking import MlflowClient
 
-from darb.callbacks import GradientTracker, LearningCurveEval
+from darb.callbacks import VALUE_DIAGNOSTICS, GradientTracker, LearningCurveEval, ValueDiagnostics
+from darb.online import SCHEDULE_FILE, OnlineConfig, OnlineWeights
 from darb.tracking import (
     MLFLOW_DIR,
     _retry_when_locked,
@@ -46,6 +48,7 @@ def _params(
     env_kwargs: dict,
     tracker: dict,
     evaluation: dict,
+    online: dict[str, Any] | None = None,
 ) -> dict[str, str]:
     params = {
         "env_id": env_id,
@@ -59,6 +62,7 @@ def _params(
     }
     params.update({f"tracker.{k}": str(v) for k, v in tracker.items()})
     params.update({f"eval.{k}": str(v) for k, v in evaluation.items()})
+    params.update({f"online.{k}": str(v) for k, v in (online or {}).items()})
     return params
 
 
@@ -90,6 +94,7 @@ def run_job(
     evaluation: dict,
     config_path: str | None,
     mlflow_root: str | None = None,
+    online: dict[str, Any] | None = None,
 ) -> str:
     """Trains one (task, arm, seed) run with the tracker and evaluation callbacks inside an MLflow run.
 
@@ -113,17 +118,26 @@ def run_job(
         evaluation: ``LearningCurveEval`` keyword arguments (e.g. ``eval_every``, ``eval_episodes``).
         config_path: Study config, hashed into the provenance tags; None to omit.
         mlflow_root: Store root; the repo-root ``mlflow/`` when None.
+        online: ``OnlineConfig`` fields; adds the ``OnlineWeights`` callback, which sets the dense weights during
+            training, so ``weights`` must be ``{}`` (the env's components without weights). Recorded in ``run.json``
+            as the full resolved config.
 
     Returns:
         ``out_dir``.
 
     Raises:
         ValueError: If ``total_timesteps`` is not a multiple of ``n_steps * n_envs``. PPO always finishes its last
-            rollout, so any other budget overruns and the final eval point would not sit at the budget.
+            rollout, so any other budget overruns and the final eval point would not sit at the budget; or if
+            ``online`` is given with non-empty ``weights``.
+        TypeError: If ``online`` has a key that is not an ``OnlineConfig`` field.
+        DegenerateComponentError: If an online run's warm-up leaves a dense term without a range.
     """
     rollout = rollout_size(n_envs, ppo_kwargs)
     if total_timesteps % rollout:
         raise ValueError(f"total_timesteps {total_timesteps} is not a multiple of n_steps * n_envs = {rollout}")
+    online_config = OnlineConfig(**online) if online is not None else None
+    if online_config is not None and weights != {}:
+        raise ValueError(f"online jobs set the weights themselves, so weights must be {{}}, got {weights}")
     out = Path(out_dir)
     tmp = out.with_name(out.name + ".tmp")
     if tmp.exists():
@@ -144,14 +158,29 @@ def run_job(
             }
             _retry_when_locked(lambda: mlflow.set_tags(tags))
             params = _params(
-                env_id, arm, weights, seed, total_timesteps, n_envs, ppo_kwargs, env_kwargs, tracker, evaluation
+                env_id,
+                arm,
+                weights,
+                seed,
+                total_timesteps,
+                n_envs,
+                ppo_kwargs,
+                env_kwargs,
+                tracker,
+                evaluation,
+                None if online_config is None else asdict(online_config),
             )
             _retry_when_locked(lambda: mlflow.log_params(params))
             try:
                 callbacks = [
                     GradientTracker(env_id, out_path=tmp / "tracker.npz", env_kwargs=env_kwargs, **tracker),
                     LearningCurveEval(env_id, out_csv=tmp / "eval.csv", env_kwargs=env_kwargs, **evaluation),
+                    ValueDiagnostics(tmp / VALUE_DIAGNOSTICS),
                 ]
+                if online_config is not None:
+                    callbacks.append(
+                        OnlineWeights(env_id, seed, tmp / SCHEDULE_FILE, online_config, env_kwargs=env_kwargs)
+                    )
                 train_ppo(
                     env_id,
                     weights,
@@ -167,6 +196,7 @@ def run_job(
                         "mlflow_run_id": run.info.run_id,
                         "tracker": tracker,
                         "evaluation": evaluation,
+                        "online": None if online_config is None else asdict(online_config),
                     },
                     callbacks=callbacks,
                     sb3_logger=sb3_mlflow_logger(),

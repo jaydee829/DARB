@@ -7,6 +7,7 @@ from typing import Any
 import gymnasium as gym
 import mlflow
 import numpy as np
+import pandas as pd
 import pytest
 import torch
 from mlflow.tracking import MlflowClient
@@ -16,11 +17,11 @@ from stable_baselines3.common.callbacks import BaseCallback
 from stable_baselines3.common.vec_env import DummyVecEnv, VecNormalize
 
 from darb.analytic.tightness import _OneStep
-from darb.callbacks import GradientTracker, LearningCurveEval
+from darb.callbacks import VALUE_DIAGNOSTICS, GradientTracker, LearningCurveEval, ValueDiagnostics
 from darb.provenance import _sha256
 from darb.tracker_log import analytic_reference, consecutive_abs_df, load_log, summarize
 from darb.tracking import get_or_create_experiment, tracking_uri
-from darb.training import load_policy, make_env, train_ppo
+from darb.training import build_model, load_policy, make_env, train_ppo
 
 ENV = "Hopper-v5"
 PPO_KW: dict[str, Any] = {"n_steps": 64, "batch_size": 64}
@@ -410,3 +411,36 @@ def test_tracker_buffers_preallocated_from_budget_and_grow_exactly(tmp_path):
     assert a.f.shape[0] == b.f.shape[0] == STEPS // N_ENVS
     for name in ("f", "f0", "terminated", "truncated"):
         np.testing.assert_array_equal(getattr(a, name), getattr(b, name))
+
+
+def _fresh_model(seed: int = 0) -> PPO:
+    return build_model(ENV, None, seed, N_ENVS, {}, PPO_KW)
+
+
+def test_value_diagnostics_has_every_update(tmp_path):
+    model = _fresh_model()
+    captured: list[float] = []
+    train = model.train
+
+    def train_and_capture() -> None:
+        train()
+        captured.append(float(model.logger.name_to_value["train/explained_variance"]))
+
+    model.train = train_and_capture  # type: ignore[method-assign]
+    rollout = PPO_KW["n_steps"] * N_ENVS
+    model.learn(3 * rollout, callback=ValueDiagnostics(tmp_path / VALUE_DIAGNOSTICS))
+    df = pd.read_csv(tmp_path / VALUE_DIAGNOSTICS)
+    assert list(df.columns) == ["update", "step", "explained_variance"]
+    assert df["update"].tolist() == [1, 2, 3]
+    assert df["step"].tolist() == [rollout, 2 * rollout, 3 * rollout]
+    np.testing.assert_array_equal(df["explained_variance"].to_numpy(), np.array(captured))
+
+
+def test_value_diagnostics_is_passive(tmp_path):
+    plain = _fresh_model()
+    plain.learn(STEPS)
+    watched = _fresh_model()
+    watched.learn(STEPS, callback=ValueDiagnostics(tmp_path / VALUE_DIAGNOSTICS))
+    pa, pb = plain.policy.state_dict(), watched.policy.state_dict()
+    for k in pa:
+        assert torch.equal(pa[k], pb[k]), k
