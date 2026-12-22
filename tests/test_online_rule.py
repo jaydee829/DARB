@@ -45,6 +45,16 @@ def test_stats_match_tracker_log() -> None:
     assert np.array_equal(stats.f_max - stats.f_min, flat.max(axis=0) - flat.min(axis=0))
 
 
+def test_push_rounds_float64_input_to_float32() -> None:
+    s = RunningStats(["a", "b"], ["dense", "dense"])
+    no = np.array([False])
+    s.push(np.array([[1.0, 0.1]]), no)
+    s.push(np.array([[1.0 + 1e-12, 0.1]]), no)
+    # 1 + 1e-12 rounds to 1 in float32, so no change; 0.1 keeps its float32 value.
+    assert np.array_equal(s.max_abs_df, [0.0, 0.0])
+    assert np.array_equal(s.f_max, [1.0, float(np.float32(0.1))])
+
+
 def test_one_step_episode_counts_for_range_only() -> None:
     s = RunningStats(["a", "b"], ["dense", "dense"])
     s.push(np.array([[0.0, 0.0]]), np.array([True]))

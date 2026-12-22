@@ -113,11 +113,23 @@ class ReweightWrapper(gym.Wrapper):
             KeyError: If ``weights`` names an unknown or sparse component.
         """
         super().__init__(env)
-        dense = {s.name for s in env.specs if s.kind == "dense"}
+        self._specs = env.specs
+        self.set_weights(weights)
+
+    def set_weights(self, weights: Mapping[str, float]) -> None:
+        """Replaces the weights from the next step on.
+
+        Args:
+            weights: New weights for dense components, by name; any component not named goes back to its default.
+
+        Raises:
+            KeyError: If ``weights`` names an unknown or sparse component.
+        """
+        dense = {s.name for s in self._specs if s.kind == "dense"}
         bad = set(weights) - dense
         if bad:
             raise KeyError(f"cannot reweight unknown or sparse components: {sorted(bad)}")
-        self._weights = {s.name: weights.get(s.name, s.weight) for s in env.specs}
+        self._weights = {s.name: weights.get(s.name, s.weight) for s in self._specs}
 
     def step(self, action: Any) -> tuple[Any, SupportsFloat, bool, bool, dict[str, Any]]:
         """Steps the env and returns the reweighted reward."""
