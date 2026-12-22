@@ -32,6 +32,9 @@ def cmd_train(
     queue = []
     for task in tasks:
         for arm in cfg["arms"]:
+            # A reused arm lives in another study's directory, which this study never writes.
+            if arm in study.reused_arms:
+                continue
             for seed in seeds:
                 kwargs = study.job_kwargs(task, arm, seed)
                 out = Path(kwargs["out_dir"])
@@ -67,20 +70,21 @@ def arm_run_dirs(study: Study, task: str) -> dict[str, list[Path]]:
     """Complete run dirs per arm, sorted by seed; every arm must hold the same seeds, so rows pair by position."""
     seeds_by_arm: dict[str, list[int]] = {}
     for arm in study.cfg["arms"]:
-        found = (study.data / "runs" / task / arm).glob(f"seed*/{RUN_INFO}")
+        found = (study.runs_root(arm) / task / arm).glob(f"seed*/{RUN_INFO}")
         seeds_by_arm[arm] = sorted(int(p.parent.name.removeprefix("seed")) for p in found)
     ref = seeds_by_arm[DEFAULT_ARM]
     if not ref:
         raise FileNotFoundError(
-            f"no complete {DEFAULT_ARM} {task} runs under {study.data}; run the train command first"
+            f"no complete {DEFAULT_ARM} {task} runs under {study.runs_root(DEFAULT_ARM)}; run the train command first"
         )
     union = sorted(set().union(*seeds_by_arm.values()))
     for arm, seeds in seeds_by_arm.items():
         if seeds != union:
             missing = [s for s in union if s not in seeds]
+            where = f" (reused from {study.reused.config_path})" if arm in study.reused_arms and study.reused else ""
             raise ValueError(
-                f"{task}: arm {arm!r} is missing seeds {missing} (it has {seeds}, the union over arms is {union}); "
-                "pairing needs the same seeds"
+                f"{task}: arm {arm!r}{where} is missing seeds {missing} (it has {seeds}, the union over arms is "
+                f"{union}); pairing needs the same seeds"
             )
     out = {}
     for arm in study.cfg["arms"]:

@@ -124,3 +124,87 @@ def test_eval_every_checked_against_each_task_rollout(tmp_path):
     tasks = {"Hopper-v5": {"total_timesteps": 16384, "ppo_kwargs": {"n_steps": 512}}}
     with pytest.raises(ValueError, match="Hopper-v5: tracker_plot_every"):
         load_study(write_cfg(tmp_path, tasks=tasks, tracker_plot_every=1024))
+
+
+ONLINE_ARMS = {
+    "default": None,
+    "online": {"online": {"smoothing_half_life": None}},
+    "online_averaged": {"online": {"smoothing_half_life": 20000}},
+}
+
+
+def test_online_arm_job_kwargs(tmp_path):
+    study = load_study(write_cfg(tmp_path, arms=ONLINE_ARMS))
+    assert study.is_online("online") and not study.is_online("default")
+    kw = study.job_kwargs("Hopper-v5", "online_averaged", 2)
+    assert kw["weights"] == {}
+    assert kw["online"]["smoothing_half_life"] == 20000
+    assert kw["online"]["warmup_steps"] == 2048
+    assert (study.online_settings("online") or {})["smoothing_half_life"] is None
+    assert study.online_settings("default") is None
+    assert study.job_kwargs("Hopper-v5", "default", 0)["online"] is None
+    assert "online" in SETTINGS_KEYS
+
+
+def test_online_arm_unknown_key_rejected(tmp_path):
+    arms = {"default": None, "online": {"online": {"half_life": 5}}}
+    with pytest.raises(ValueError, match="half_life"):
+        load_study(write_cfg(tmp_path, arms=arms))
+
+
+def test_inline_weights_mapping_is_not_online(tmp_path):
+    study = load_study(write_cfg(tmp_path, arms={"default": None, "even": {"forward": 1.0, "ctrl": 2.0}}))
+    assert not study.is_online("even")
+    assert study.arm_weights("Hopper-v5", "even") == {"forward": 1.0, "ctrl": 2.0}
+
+
+def _baseline(tmp_path):
+    base = tmp_path / "baseline"
+    base.mkdir()
+    return load_study(write_cfg(base))
+
+
+def _reusing(tmp_path, reuse=None, arms=None):
+    sub = tmp_path / "online"
+    sub.mkdir()
+    reuse = reuse or {"config": "../baseline/config.yaml", "arms": ["default", "analytic"]}
+    arms = arms or {**ONLINE_ARMS, "analytic": "analytic_raw_weight"}
+    return load_study(write_cfg(sub, arms=arms, reuse_runs=reuse))
+
+
+def test_reused_arm_reads_other_study(tmp_path):
+    base = _baseline(tmp_path)
+    study = _reusing(tmp_path)
+    assert study.reused_arms == ["default", "analytic"]
+    assert study.runs_root("default") == base.data / "runs"
+    assert study.runs_root("online") == study.data / "runs"
+    assert study.run_dir("Hopper-v5", "analytic", 1) == base.run_dir("Hopper-v5", "analytic", 1)
+    assert study.job_kwargs("Hopper-v5", "default", 0)["out_dir"] == str(base.run_dir("Hopper-v5", "default", 0))
+
+
+@pytest.mark.parametrize(
+    "reuse",
+    [
+        {"config": "../baseline/config.yaml", "arms": ["nope"]},
+        {"config": "../baseline/config.yaml", "arms": ["online"]},
+    ],
+)
+def test_bad_reuse_rejected(tmp_path, reuse):
+    base = tmp_path / "baseline"
+    base.mkdir()
+    write_cfg(base, arms={**ONLINE_ARMS, "analytic": "analytic_raw_weight"})
+    with pytest.raises(ValueError, match="reuse_runs"):
+        _reusing(tmp_path, reuse)
+
+
+def test_old_run_json_without_online_key_is_not_stale(tmp_path):
+    study = load_study(write_cfg(tmp_path))
+    kw = study.job_kwargs("Hopper-v5", "default", 0)
+    out = tmp_path / "run"
+    out.mkdir()
+    stored = {k: kw[k] for k in SETTINGS_KEYS if k != "online"}
+    (out / "run.json").write_text(json.dumps(stored))
+    check_run(out, kw)
+    kw_online = {**kw, "online": {"smoothing_half_life": None}}
+    with pytest.raises(StaleRunError, match="online"):
+        check_run(out, kw_online)
