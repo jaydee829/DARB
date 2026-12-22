@@ -88,10 +88,10 @@ def test_intervals_95_and_90_share_resamples():
 
 def test_threshold_comes_from_default_arm():
     d = np.tile([0.0, 4.0, 10.0], (6, 1))  # threshold 9 at default's 90% of 0..10
-    a = np.tile([0.0, 9.5, 10.0], (6, 1))
+    a = np.tile([0.0, 12.0, 20.0], (6, 1))  # its own 90% threshold would be 18
     by = _rows_by_measure(pw.pairwise_rows("T", _task({"d": d, "a": a}), pw.Comparison("a", "d"), "d"))
     assert by["steps_to_threshold"]["arm_iqm"] == 50 and by["steps_to_threshold"]["reference_iqm"] == 100
-    # Reference is the other arm: threshold must still be the default's (9), not the reference's own.
+    # Reference is the other arm: threshold must still be the default's (9), not the reference's own (18).
     by2 = _rows_by_measure(pw.pairwise_rows("T", _task({"d": d, "a": a}), pw.Comparison("d", "a"), "d"))
     assert by2["steps_to_threshold"]["arm_iqm"] == 100 and by2["steps_to_threshold"]["reference_iqm"] == 50
 
@@ -170,3 +170,17 @@ def test_missing_explained_variance_ignored_without_stability():
     no_ev = _task({"d": _curves(), "a": _curves(8, 1)})
     assert len(pw.pairwise_rows("A", no_ev, pw.Comparison("a", "d"), "d")) == len(pw.MEASURES)
     assert len(pw.pooled_rows({"A": no_ev}, pw.Comparison("a", "d"), "d")) == 2
+
+
+def test_stability_pool_leaves_out_no_scale_tasks_for_every_measure():
+    flat = np.tile([5.0, 4.0, 3.0], (6, 1))
+    ev_a = {"d": np.full(8, 0.2), "a": np.full(8, 0.5)}
+    ev_b = {"d": np.full(6, 0.9), "a": np.full(6, -0.9)}
+    tasks = {"A": _task({"d": _curves(), "a": _curves(8, 1)}, ev_a), "B": _task({"d": flat, "a": flat - 1}, ev_b)}
+    rows = pw.pooled_rows(tasks, pw.Comparison("a", "d", stability=True), "d")
+    assert [r["measure"] for r in rows] == ["norm_auc", "norm_final", *pw.STABILITY_MEASURES]
+    assert all(r["n_tasks"] == 1 and r["excluded_tasks"] == "B" for r in rows)
+    assert _rows_by_measure(rows)["explained_variance"]["diff"] == pytest.approx(0.3)
+    no_ev_b = {"A": tasks["A"], "B": _task({"d": flat, "a": flat - 1}, {"d": np.zeros(6)})}
+    with pytest.raises(ValueError, match="task 'B'"):
+        pw.pooled_rows(no_ev_b, pw.Comparison("a", "d", stability=True), "d")

@@ -178,7 +178,7 @@ def pooled_rows(tasks: Mapping[str, TaskCurves], comparison: Comparison, default
     shown to be practically equal; False means only "not shown", not "different".
 
     Tasks with no normalization scale are left out of every measure and listed in ``excluded_tasks``.
-    ``explained_variance`` pools every task.
+    ``explained_variance`` pools the same tasks as the other measures.
 
     Raises:
         ValueError: If no task has a normalization scale, or, with ``stability``, if either arm lacks explained
@@ -215,6 +215,7 @@ def pooled_rows(tasks: Mapping[str, TaskCurves], comparison: Comparison, default
         scores["explained_variance"] = {
             t: (d.explained_variance[comparison.reference], d.explained_variance[comparison.arm])
             for t, d in tasks.items()
+            if t in scores["norm_auc"]
         }
     margin = comparison.equivalence_margin
     rows = []
