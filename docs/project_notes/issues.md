@@ -18,7 +18,7 @@ This file tracks work history and ticket references.
 - **Status**: In Progress. Code, replay, prefix check and smoke done; the 140 full runs wait for the author's go-ahead.
 - **Description**: Online weight rule, two online arms, equivalence analysis, weight replay (ADR-021).
 - **URL**: `docs/superpowers/specs/2026-12-22-online-darb-design.md`, `studies/stage2_online/`, `studies/stage2_online_smoke/`
-- **Notes**: Prefix check: 8 of 8 short runs reproduce the stored baseline scores exactly. Smoke: 16 of 16 runs finished (2 seeds, 81,920 steps; too small to read as results).
+- **Notes**: Prefix check: 8 of 8 short runs reproduce the stored baseline scores exactly. Smoke: 32 of 32 runs finished (4 arms, 2 seeds, 81,920 steps; too small to read as results).
 
 ### 2026-12-22 - OPEN: Ant forward priority (k_p) follow-up
 - **Status**: Open
