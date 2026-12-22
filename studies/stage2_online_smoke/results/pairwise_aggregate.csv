@@ -1,0 +1,9 @@
+arm,reference,measure,diff,diff_low,diff_high,diff_low_90,diff_high_90,equivalence_margin,equivalent,n_tasks,excluded_tasks
+online,analytic,norm_auc,0.04743649628,0.0189043807,0.05790342256,0.02035171183,0.05357639921,0.15,True,3,Ant-v5
+online,analytic,norm_final,0.07053186236,-0.003519867734,0.1298113089,0.01497123001,0.1064100272,0.15,,3,Ant-v5
+online_averaged,online,norm_auc,0.04440675027,-0.05028980381,0.2827005004,-0.05028980381,0.2765605975,,,3,Ant-v5
+online_averaged,online,norm_final,0.1473438947,0.01096077927,0.9540848557,0.01598791396,0.9393630253,,,3,Ant-v5
+online_averaged,online,largest_fall,0,0,0,0,0,,,3,Ant-v5
+online_averaged,online,explained_variance,-0.08538564621,-0.1108003263,-0.03283137865,-0.1106309413,-0.03302993309,,,3,Ant-v5
+online_averaged,analytic,norm_auc,0.09184324655,-0.02273137642,0.3258099734,-0.02167777738,0.3218766821,,,3,Ant-v5
+online_averaged,analytic,norm_final,0.2178757571,0.01749518092,1.060494883,0.03792828722,1.037787176,,,3,Ant-v5

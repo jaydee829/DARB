@@ -262,6 +262,28 @@ This file documents key architectural decisions, their context, and trade-offs.
 - Spec 4 should schedule from these measured step costs (`key_facts.md`) and reuse the same seeds and shared code (ADR-008).
 - Review: `.superpowers/sdd/2026-12-12-gate5/review.md`.
 
+### ADR-021: Online DARB rule, arms and comparison (2026-12-22)
+**Context:**
+- Spec 4 replaces the analytic max gradients and ranges with quantities observed during training. Success means matching analytic DARB, not beating the default weights (author).
+- Consecutive changes looked worse than action-driven ones on `k_c` (ADR-013, ADR-018), but on applied weights they land closer to the analytic ratios in every row of the replay (`studies/stage2_online/results/weight_replay.csv`).
+
+**Decision:**
+- Signal: consecutive change, sparse-event steps excluded; running max and observed ranges over the whole run, never reset. One update per rollout. `K` follows ADR-014's rule with observed ranges; `k_p` = 1 (author).
+- Start: 2,048 warm-up steps in a separate env (seed 2,000,000 + seed), then even weights on range-normalized terms (author).
+- Two arms: `online` applies each update in full; `online_averaged` moves towards it with a 20,000-step half-life (author asked for both; the half-life is Claude's, fixed for all tasks).
+- Test: online matches analytic if the 90% interval of the pooled normalized-AUC difference lies inside ±0.15 (author, before any online run). Default and analytic runs are reused from the baseline, guarded by `studies/stage2_online/check_prefix.py`.
+
+**Alternatives Considered:**
+- Action-driven change -> rejected: needs a resettable simulator, and its weight ratios are further from analytic.
+- p99, decayed max, running mean, freezing -> replay only, not trained.
+- Start from the default weights -> rejected (author): they are human-tuned.
+- Margin ±0.10 -> rejected: about 63% chance of passing if truly equal, against about 97% at ±0.15.
+
+**Consequences:**
+- With two dense terms the ranges cancel out of the weight ratio, so only Ant tests observed ranges beyond `K`.
+- The reward is non-stationary; stability is compared through the largest fall and the explained variance.
+- Follow-up: an Ant forward priority (`k_p`), applied to the analytic and online arms alike.
+
 ## Usage Tips
 
 - Check this file **before** proposing an architectural change. If the proposal

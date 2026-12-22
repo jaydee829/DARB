@@ -1,0 +1,19 @@
+{
+  "config_path": "/home/jaydee829/DARB/studies/stage2_online_smoke/config.yaml",
+  "config_sha256": "a1945650af06a3bc260126a5c446f8110fc09e02c6aab204ac0a860c742c8991",
+  "file": "pairwise.csv",
+  "file_sha256": "b2ee74ddea99a30a1bd852b4d52725822825adc903f33e7c0bc3c26b48da265d",
+  "git_dirty": false,
+  "git_sha": "6df82d6a32ce1779e8dcf8f6e2b009dd47bd4418",
+  "python": "3.12.16",
+  "timestamp_utc": "2026-12-22T23:43:47+00:00",
+  "versions": {
+    "gymnasium": "1.4.0",
+    "highway-env": "1.12.2",
+    "mujoco": "4.1.0",
+    "numpy": "2.5.5",
+    "pandas": "3.1.2",
+    "stable-baselines3": "2.9.2",
+    "torch": "2.15.0+cpu"
+  }
+}

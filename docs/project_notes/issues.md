@@ -14,6 +14,16 @@ This file tracks work history and ticket references.
 
 <!-- Newest first. -->
 
+### 2026-12-22 - STAGE2-011: Spec-4 online DARB, code and smoke
+- **Status**: In Progress. Code, replay, prefix check and smoke done; the 140 full runs wait for the author's go-ahead.
+- **Description**: Online weight rule, two online arms, equivalence analysis, weight replay (ADR-021).
+- **URL**: `docs/superpowers/specs/2026-12-22-online-darb-design.md`, `studies/stage2_online/`, `studies/stage2_online_smoke/`
+- **Notes**: Prefix check: 8 of 8 short runs reproduce the stored baseline scores exactly. Smoke: 16 of 16 runs finished (2 seeds, 81,920 steps; too small to read as results).
+
+### 2026-12-22 - OPEN: Ant forward priority (k_p) follow-up
+- **Status**: Open
+- **Description**: Give Ant's forward term a higher `k_p`, in the analytic and online arms alike, after the spec-4 runs (author). Motivated by the slower analytic arm on Ant in the baseline.
+
 ### 2026-12-17 - STAGE2-010: Spec-3 baseline runs and report
 - **Status**: Done 2026-12-17. 140 runs (15 seeds; Walker2d and Ant got the fourth block, seeds 15-19), 367 job-hours; final analysis 8388b8e; report `docs/stage2_baseline_report.md`.
 - **Notes**: Aggregate AUC difference −0.002 [−0.070, +0.061]; Ant analytic arm slower (steps to threshold +582k, p = 0.002), consistent with ADR-014's halved forward incentive. Ant's interval is still 1.04 wide after the single extra block the spec allows.
