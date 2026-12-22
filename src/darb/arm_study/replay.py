@@ -32,24 +32,47 @@ JUMP_AFTER = 40_960
 SETTLE_TOLERANCE = math.log(1.1)
 REPLAY_FILE = "weight_replay"
 
-NOTES = (
-    "Each row replays one weight rule on the stored tracker logs of the default arm, using the observed range of "
-    "every component and the chosen statistic of the chosen change kind (sparse-event steps excluded), updated "
-    "after every rollout. The first rollout stands in for the warm-up: the even starting weights of average_20k and "
-    "running_mean come from its ranges. average_20k moves the applied weights towards the naive target with a "
-    "20,000-step half-life; running_mean is the cumulative mean of the even start and every target so far; "
-    "freeze_100k and freeze_400k follow the naive rule until that step and then keep the first weights set at or "
-    "after it. Columns are medians over seeds; n_seeds is the number of seeds. "
-    "final_weight: the applied weight of the component after the last update. "
-    "final_ratio: that weight divided by the first dense component's weight (empty for the first component). "
-    "largest_jump_after_40960: over updates after step 40,960, the largest change between consecutive updates of "
-    "the ratio to the first dense component, as exp(max |difference of log ratio|) - 1; NaN if any seed has no such "
-    "update (an error if a non-first component has none in some seed). settle_step: the step of the first update "
-    "after the last one whose ratio differs by more than a factor of 1.1 (either way) from the naive rule's final "
-    "ratio for the same change kind and statistic; 0 if never outside; a seed outside at the end has not settled "
-    "and counts as infinitely late in the median over seeds, which is NaN when that median is infinite. "
-    "n_settled: the number of seeds that settled."
-)
+
+def build_notes(half_life: int) -> str:
+    """Definitions of every column and value of ``weight_replay.csv``, for its sidecar.
+
+    Args:
+        half_life: The tracker half-life in steps, from the config, used by the decayed maximum.
+    """
+    return (
+        "Each row replays one weight rule on the stored tracker logs of the default arm (the runs made with the "
+        "environment's own weights), without training, and gives the weights the rule would have set. The rule "
+        "recomputes the weights after every rollout from the whole log so far: the largest per-step change of each "
+        "dense component divided by its observed range, converted to weights as in online DARB with equal "
+        "priorities. Columns: "
+        "task: the environment. "
+        "change_kind: how a per-step change is measured; consecutive is the change of the component between two "
+        "consecutive steps of an episode (the step after a reset is skipped), action is the difference between "
+        "the component and its value for a zero action at the same step. "
+        "statistic: how the changes are summarized into one number per component; max is the largest change, p99 "
+        "its 99th percentile, decayed_max the largest change with older changes discounted by a half-life of "
+        f"{half_life} steps. Steps on which any sparse term changes are excluded from the change statistic but "
+        "still count toward the observed range. "
+        "schedule: how the weights follow the targets of the rule above; naive uses each target as it is; "
+        "average_20k moves the applied weights a fraction of the way to each target, with a half-life of 20,000 "
+        "steps; running_mean is the cumulative mean of the even starting weights and every target so far; "
+        "freeze_100k and freeze_400k follow naive until that step and then keep the first weights set at or after "
+        "it. The first rollout stands in for the warm-up: the even starting weights of average_20k and "
+        "running_mean come from its ranges. "
+        "component: the dense reward component. "
+        "n_seeds: the number of seeds replayed; every other column is the median over those seeds. "
+        "final_weight: the applied weight of the component after the last update. "
+        "final_ratio: that weight divided by the first dense component's weight; empty for the first component, "
+        "whose ratio to itself is always 1. "
+        "largest_jump_after_40960: over updates after step 40,960, the largest change between consecutive updates "
+        "of the ratio to the first dense component, as exp(max |difference of log ratio|) - 1; empty for the first "
+        "component, and a missing value for any other component is an error. "
+        "settle_step: the step of the first update after the last one whose ratio differs by more than a factor of "
+        "1.1 (either way) from the naive rule's final ratio for the same change kind and statistic; 0 if never "
+        "outside; a seed outside at the end has not settled and counts as infinitely late in the median over "
+        "seeds, which is NaN when that median is infinite; empty for the first component. "
+        "n_settled: the number of seeds that settled; empty for the first component."
+    )
 
 
 def largest_jump(ratio: np.ndarray, steps: np.ndarray, after: int = JUMP_AFTER) -> float:
@@ -214,6 +237,12 @@ def _default_runs(study: Study, task: str) -> dict[int, Path]:
     seeds = sorted(int(p.parent.name.removeprefix("seed")) for p in found)
     if not seeds:
         raise FileNotFoundError(f"no complete {DEFAULT_ARM} {task} runs under {study.runs_root(DEFAULT_ARM)}")
+    missing = [s for s in (int(x) for x in study.cfg["seeds"]) if s not in seeds]
+    if missing:
+        raise FileNotFoundError(
+            f"{task}: no complete {DEFAULT_ARM} runs for configured seeds {missing} under "
+            f"{study.runs_root(DEFAULT_ARM)}; the runs found have seeds {seeds}"
+        )
     dirs = {s: study.run_dir(task, DEFAULT_ARM, s) for s in seeds}
     for seed, run_dir in dirs.items():
         check_run(run_dir, study.job_kwargs(task, DEFAULT_ARM, seed))
@@ -292,4 +321,4 @@ def cmd_replay(study: Study, tasks: Sequence[str]) -> None:
     out = summarize_seeds(table)
     order = {t: i for i, t in enumerate(tasks)}
     out = out.sort_values("task", key=lambda s: s.map(order), kind="stable")
-    study.table(out, REPLAY_FILE, notes=NOTES)
+    study.table(out, REPLAY_FILE, notes=build_notes(half_life))

@@ -66,7 +66,7 @@ def test_naive_max_matches_target_weights():
     table = replay_run(log, K_GYM, ROLLOUT, half_life=500)
     expected = live_rule_targets(log)[-1]
     got = final_weights(table, "consecutive", "max", "naive")
-    assert got == pytest.approx(expected, rel=1e-12)
+    assert got == expected
 
 
 def test_schedules_rebuilt_from_targets():
@@ -167,8 +167,8 @@ def test_partial_rollout_rejected():
         replay_run(synthetic_log(), K_GYM, ROLLOUT + 1, half_life=500)
 
 
-def _study_with_logs(tmp_path, seeds=(0, 1), tasks=("Hopper-v5",)):
-    study = load_study(write_cfg(tmp_path, n_envs=2, ppo_kwargs={"n_steps": ROLLOUT}))
+def _study_with_logs(tmp_path, seeds=(0, 1), tasks=("Hopper-v5",), config_seeds=(0, 1)):
+    study = load_study(write_cfg(tmp_path, n_envs=2, ppo_kwargs={"n_steps": ROLLOUT}, seeds=list(config_seeds)))
     for task in tasks:
         for seed in seeds:
             fake_run(study, task, "default", seed, [0.0] * (study.budget(task) // 8192 + 1))
@@ -238,16 +238,23 @@ def test_cmd_replay_writes_medians_and_notes(tmp_path, monkeypatch):
     ]
     assert row.final_weight == pytest.approx(np.median(per_seed), rel=1e-8)
     notes = json.loads((study.results / "weight_replay.csv.meta.json").read_text())["notes"]
-    for word in (
-        "final_ratio",
-        "largest_jump_after_40960",
-        "settle_step",
-        "final_weight",
-        "first rollout",
-        "n_settled",
-        "infinitely late",
-    ):
-        assert word in notes
+    values = {c: set(out[c].unique()) for c in ("change_kind", "statistic", "schedule")}
+    words = [*out.columns, *(v for vs in values.values() for v in vs), "first rollout", "infinitely late", "10000"]
+    assert [w for w in words if str(w) not in notes] == []
+
+
+def test_cmd_replay_names_missing_configured_seeds(tmp_path, monkeypatch):
+    monkeypatch.setattr(replay, "default_weights", lambda task, env_kwargs: K_GYM)
+    study = _study_with_logs(tmp_path, seeds=(0, 2), config_seeds=(0, 1, 2))
+    with pytest.raises(FileNotFoundError, match=r"Hopper-v5.*\[1\].*" + str(study.runs_root("default"))):
+        cmd_replay(study, ["Hopper-v5"])
+
+
+def test_cmd_replay_uses_seeds_beyond_the_config(tmp_path, monkeypatch):
+    monkeypatch.setattr(replay, "default_weights", lambda task, env_kwargs: K_GYM)
+    study = _study_with_logs(tmp_path, seeds=(0, 1, 2), config_seeds=(0, 1))
+    cmd_replay(study, ["Hopper-v5"])
+    assert set(pd.read_csv(study.results / "weight_replay.csv").n_seeds) == {3}
 
 
 def test_cmd_replay_needs_only_default_runs_and_a_seed(tmp_path, monkeypatch):
