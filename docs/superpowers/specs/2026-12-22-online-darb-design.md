@@ -1,6 +1,6 @@
 # Stage 2, spec 4: online DARB (design)
 
-Date: 2026-12-22. Status: reviewed for buildability; awaiting the author's approval. ADRs: 003, 005, 008 (spec split), 009 (online, not
+Date: 2026-12-22. Status: approved by the author 2026-12-22. ADRs: 003, 005, 008 (spec split), 009 (online, not
 probe-fixed), 011 (seeds, pairing), 012 (schedule), 014 (K), 018 (infrastructure), 019 (PPO settings), 020 (run
 procedure).
 
