@@ -1,6 +1,6 @@
 # Stage 2, spec 4: online DARB (design)
 
-Date: 2026-12-22. Status: draft for the author's review. ADRs: 003, 005, 008 (spec split), 009 (online, not
+Date: 2026-12-22. Status: reviewed for buildability; awaiting the author's approval. ADRs: 003, 005, 008 (spec split), 009 (online, not
 probe-fixed), 011 (seeds, pairing), 012 (schedule), 014 (K), 018 (infrastructure), 019 (PPO settings), 020 (run
 procedure).
 
@@ -45,6 +45,9 @@ alter the policy and hence the data.
   | Walker2d | 8% / 0.9% | 128k / 157k |
   | HalfCheetah | 19% / 0.4% | 547k / 559k |
   | Ant | 6% / 0.5% | 911k / 915k |
+
+  "For good" means the first update after the last one outside 10% of the naive rule's final ratio. It varies widely
+  by seed: on Ant, from about 20k to 1.6M steps for the naive rule.
 
 ## Goals
 
@@ -132,7 +135,10 @@ alter the policy and hence the data.
 - `run.json` records the weight rule and all its constants, and the stale-run check covers them.
 - Each online run saves its weight schedule: per update, the step, running maxima, ranges, target weights and applied
   weights, plus the warm-up statistics. The live values also go to MLflow.
-- The schedule must be reproducible offline from the run's `tracker.npz` and warm-up statistics.
+- The schedule must be reproducible offline from the run's `tracker.npz` and warm-up statistics. The log stores float32,
+  so the updater and warm-up compute from float32 component values, which makes the match exact.
+- `train/explained_variance` is saved per PPO update in the run directory, including the last update, which SB3 never
+  logs. `analyze` does not read MLflow.
 
 ### Analysis (fixed before any online run)
 
@@ -150,7 +156,8 @@ alter the policy and hence the data.
   - Normalized AUC.
   - Largest fall in return: the largest drop of a seed's 3-point trailing-mean eval curve below its earlier best, on the
     normalized scale.
-  - Mean explained variance of the value function over all PPO updates (SB3's `train/explained_variance`).
+  - Mean explained variance of the value function over all PPO updates (SB3's `train/explained_variance`, from the
+    run directory).
 - **Secondary:** both online arms against `default`, and `online_averaged` against `analytic`, on the baseline's four
   measures (AUC, final return, steps to threshold, steps to convergence). Uncorrected, as in the baseline.
 - **Weights:** each applied weight relative to forward, online over analytic, at the end of training: IQM and 95%
@@ -164,7 +171,8 @@ alter the policy and hence the data.
 - A `replay` command computes, from the default-arm tracker logs of all baseline seeds, the weights each alternative
   would have set: max, p99 and decayed max; consecutive and action-driven changes; naive, 20k-step average, running
   mean, and freezing at 100k and 400k steps. It writes one CSV in the study's results. No warm-up data exist for those
-  runs, so the first rollout stands in for the warm-up.
+  runs, so the first rollout stands in for the warm-up. The table's
+  metadata states the definition of every summary measure.
 
 ### Baseline report correction
 
@@ -191,6 +199,9 @@ alter the policy and hence the data.
 
 ## Order and gates
 
+0. Checksum every baseline tracker log (done 2026-12-22: 140 of 140 pass; repeat before the replay). One log, Ant default
+   seed 11, was reported failing from the memory cache earlier that day while the file on disk was intact, so a memory
+   test before the full runs is recommended to the author.
 1. Build the rule, the study config and the analysis, test-first. Produce the replay table and correct the report.
 2. Automated checks:
    - An online run whose applied weights are forced to the default weights gives the same final parameters as a
@@ -206,8 +217,8 @@ alter the policy and hence the data.
 
 ## Left to the builder
 
-- Where the updater lives and how it shares the tracker's data, provided the tracker's log and summaries stay
-  bit-for-bit unchanged.
+- Where the updater lives, provided the tracker's log and summaries stay bit-for-bit unchanged and the updater reads
+  `info["darb_components"]` without needing the tracker (which is MuJoCo-only).
 - The config schema for online arms and for reading runs from another study.
 - File format of the weight schedule, and the layout of the weight-trajectory figure within the house style.
 - How the analysis names comparisons that are not against the default arm.
