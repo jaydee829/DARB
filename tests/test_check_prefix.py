@@ -3,6 +3,7 @@ import importlib.util
 from pathlib import Path
 
 import pytest
+from arm_study_fakes import write_cfg
 
 from darb.arm_study import load_study
 
@@ -62,6 +63,14 @@ def test_a_different_return_in_the_text_of_the_last_digit_counts(tmp_path):
     assert check_prefix.compare_eval(_write(tmp_path / "prefix.csv", rows), baseline)
 
 
+def test_one_differing_return_at_the_last_step_is_reported(tmp_path):
+    rows = _rows(30)
+    rows[10 + 3][3] = "999.0"  # step 81920, episode 3
+    baseline = _write(tmp_path / "baseline.csv", _rows(5))
+    diffs = check_prefix.compare_eval(_write(tmp_path / "prefix.csv", rows), baseline)
+    assert len(diffs) == 1 and "81920" in diffs[0] and "episode 3" in diffs[0]
+
+
 @pytest.mark.parametrize("missing", [0, 6, 12])
 def test_a_missing_row_is_reported(tmp_path, missing):
     rows = _rows(5)
@@ -91,3 +100,69 @@ def test_prefix_jobs_match_baseline_settings_and_stay_out_of_baseline_data(tmp_p
         for key in ("out_dir", "mlflow_root"):
             assert Path(kw[key]).is_relative_to(tmp_path / "prefix"), key
         assert not Path(kw["out_dir"]).is_relative_to(baseline.data)
+
+
+def _main_setup(tmp_path, monkeypatch, mode):
+    """A two-task baseline with stored eval files; ``run_queue`` is replaced by a stub that writes ``mode`` files."""
+    (tmp_path / "base").mkdir(exist_ok=True)
+    baseline = load_study(write_cfg(tmp_path / "base"))
+    for task in baseline.tasks:
+        for arm in check_prefix.ARMS:
+            d = baseline.run_dir(task, arm, 0)
+            d.mkdir(parents=True, exist_ok=True)
+            _write(d / "eval.csv", _rows(5))
+    prefix = tmp_path / "prefix"
+    monkeypatch.setattr(check_prefix, "PREFIX_DIR", prefix)
+    monkeypatch.setattr(check_prefix, "load_study", lambda path: baseline)
+    monkeypatch.setattr(check_prefix, "get_or_create_experiment", lambda *a, **k: None)
+
+    def fake_run_queue(queue, *args, **kwargs):
+        for job in queue:
+            if mode == "none":
+                continue
+            job.out_dir.mkdir(parents=True)
+            rows = _rows(30)
+            if mode == "differ" and job is queue[0]:
+                rows[0][3] = "1.0"
+            _write(job.out_dir / "eval.csv", rows)
+
+    monkeypatch.setattr(check_prefix, "run_queue", fake_run_queue)
+    return prefix
+
+
+def test_main_exit_codes(tmp_path, monkeypatch, capsys):
+    _main_setup(tmp_path, monkeypatch, "match")
+    assert check_prefix.main([]) == 0
+    assert capsys.readouterr().out.count(": OK") == 4
+
+
+def test_main_fails_on_a_difference_and_on_missing_files(tmp_path, monkeypatch, capsys):
+    _main_setup(tmp_path, monkeypatch, "differ")
+    assert check_prefix.main([]) == 1
+    assert "DIFFERS" in capsys.readouterr().out
+    monkeypatch.undo()
+    _main_setup(tmp_path, monkeypatch, "none")
+    assert check_prefix.main([]) == 1
+    assert "missing file" in capsys.readouterr().out
+
+
+def test_main_ignores_stale_matching_runs_from_an_earlier_call(tmp_path, monkeypatch):
+    prefix = _main_setup(tmp_path, monkeypatch, "none")
+    baseline = check_prefix.load_study(None)
+    for kwargs in check_prefix.prefix_kwargs(baseline, prefix, SCRIPT):
+        out = Path(kwargs["out_dir"])
+        out.mkdir(parents=True)
+        _write(out / "eval.csv", _rows(30))
+        (out / "run.json").write_text("{}")
+    # The stub trains nothing, so passing would mean the stale files were counted.
+    assert check_prefix.main([]) == 1
+    assert not list(prefix.rglob("eval.csv"))
+
+
+def test_only_the_prefix_directory_is_ever_cleared(tmp_path, monkeypatch):
+    _main_setup(tmp_path, monkeypatch, "match")
+    other = tmp_path / "other"
+    other.mkdir()
+    with pytest.raises(ValueError, match="refusing"):
+        check_prefix.clear_prefix_dir(other)
+    assert other.exists()

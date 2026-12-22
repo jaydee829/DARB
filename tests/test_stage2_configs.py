@@ -207,3 +207,25 @@ def test_online_smoke_budget():
         assert shared == {k: v for k, v in full.items() if k != "total_timesteps"}
         for arm in ARMS:
             assert study.job_kwargs(task, arm, 100)["out_dir"].startswith(str(SMOKE / "data"))
+
+
+def _raw(path: Path) -> dict:
+    return yaml.safe_load(path.read_text())
+
+
+def test_online_configs_copy_the_baseline_except_allowed_keys():
+    """Every raw key outside the allowed ones (torch_threads, half_life, tracker settings, ...) matches the baseline."""
+    baseline = _raw(BASELINE / "config.yaml")
+    online, smoke = _raw(ONLINE / "config.yaml"), _raw(SMOKE / "config.yaml")
+    own = {"experiment", "arms", "reuse_runs", "comparisons"}
+    assert {k: v for k, v in online.items() if k not in own} == {k: v for k, v in baseline.items() if k not in own}
+    assert online["comparisons"] == smoke["comparisons"] and online["arms"] == smoke["arms"]
+
+    def strip(cfg: dict) -> dict:
+        tasks = {
+            t: {k: v for k, v in (spec or {}).items() if k != "total_timesteps"} for t, spec in cfg["tasks"].items()
+        }
+        return {k: v for k, v in cfg.items() if k not in own | {"seeds", "tasks"}} | {"tasks": tasks}
+
+    assert strip(smoke) == strip(online)
+    assert "torch_threads" in smoke and smoke["torch_threads"] == baseline["torch_threads"]

@@ -1,13 +1,16 @@
 # Stage-2 online DARB (spec 4): PPO whose dense reward weights are set online from the largest per-step changes and
-# the ranges observed so far (darb.online_rule), against the stored baseline arms. Everything except the arms,
-# seeds and comparisons is copied from studies/stage2_baseline/config.yaml (tests/test_stage2_configs.py pins this),
+# the ranges observed so far (darb.online_rule), against the stored baseline arms. Everything except the experiment,
+# arms, reuse_runs and comparisons is copied from studies/stage2_baseline/config.yaml (tests/test_stage2_configs.py
+# compares the raw configs),
 # so the reused default and analytic runs stay valid and paired by seed. Paths are relative to this file; run the
 # commands from the repo root. The full runs (about 370 job-hours) need the author's go-ahead. In this order, not `all`:
 #   1. `uv run python -m darb.arm_study replay --config studies/stage2_online/config.yaml` (alternative weight rules
 #      on the stored baseline runs; no training).
 #   2. `uv run python studies/stage2_online/check_prefix.py --schedule studies/stage2_baseline/schedule.yaml`: the
-#      first 81,920 steps of the baseline's seed 0 must reproduce, so online runs pair with the stored baseline.
-#   3. The smoke study, studies/stage2_online_smoke/config.yaml (all four arms, seeds 100 and 101, 81,920 steps).
+#      first 81,920 steps of the baseline's seed 0 must reproduce, so online runs pair with the stored baseline. It
+#      always retrains its 8 runs; rerun it after any later change to training code.
+#   3. The smoke study, studies/stage2_online_smoke/config.yaml (all four arms, seeds 100 and 101, 81,920 steps),
+#      trained with the same `--schedule studies/stage2_baseline/schedule.yaml`.
 #   4. Whole-branch review.
 #   5. `train --seeds 0-4`, then `5-9`, then `10-14` for all tasks, then `15-19` with `--tasks Walker2d-v5,Ant-v5`,
 #      each as `uv run python -m darb.arm_study train --config studies/stage2_online/config.yaml --seeds <block>

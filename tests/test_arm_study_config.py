@@ -221,7 +221,10 @@ def test_reuse_runs_without_required_key_rejected(tmp_path, missing):
         _reusing(tmp_path, reuse)
 
 
-@pytest.mark.parametrize("reuse", [{}, {"config": "../baseline/config.yaml", "arms": None}])
+@pytest.mark.parametrize(
+    "reuse",
+    [{}, {"config": "../baseline/config.yaml", "arms": None}, {"config": "../baseline/config.yaml", "arms": []}],
+)
 def test_empty_reuse_runs_rejected(tmp_path, reuse):
     # An empty mapping or a null arm list is a typo, not "reuse nothing"; only an absent or null reuse_runs means that.
     _baseline(tmp_path)

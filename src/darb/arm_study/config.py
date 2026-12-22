@@ -294,7 +294,7 @@ def _load_reused(cfg: dict[str, Any], base: Path) -> Study | None:
         return None
     if not isinstance(reuse, dict):
         raise ValueError(f"reuse_runs must be a mapping with `config` and `arms`, got {reuse!r}")  # noqa: TRY004
-    missing = [k for k in ("config", "arms") if reuse.get(k) is None]
+    missing = [k for k in ("config", "arms") if not reuse.get(k)]
     if missing:
         raise ValueError(f"reuse_runs needs `config` and `arms`; missing {missing}")
     other_path = (base / reuse["config"]).resolve()

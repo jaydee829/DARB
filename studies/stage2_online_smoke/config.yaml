@@ -1,7 +1,8 @@
 # Stage-2 online DARB smoke study (spec 4): the online study's settings with all four arms trained here (no reused
 # runs), seeds 100 and 101 (two, so paired statistics are defined) and 81,920 steps per task, to exercise training,
 # the weight schedule, analysis and the comparisons before the full runs. Paths are relative to this file. Run, from
-# the repo root, `uv run python -m darb.arm_study train --config studies/stage2_online_smoke/config.yaml`, then
+# the repo root, `uv run python -m darb.arm_study train --config studies/stage2_online_smoke/config.yaml --schedule
+# studies/stage2_baseline/schedule.yaml`, then
 # `analyze`. Its results only show that the pipeline runs; do not read them as findings.
 experiment: stage2_online_smoke
 data_dir: data

@@ -5,7 +5,8 @@ runs would silently break the pairing. This trains default and analytic, seed 0,
 the baseline's settings (only the budget, output directories, experiment and MLflow store differ), then compares
 their evaluation rows with the baseline's seed-0 files: every row at steps 0 and 40,960, and the first 5 episodes at
 81,920 (the short run's last point is a final evaluation with more episodes). Rows are compared as text, so a
-difference in the last digit counts. Nothing is written under studies/stage2_baseline/.
+difference in the last digit counts. The prefix directory is deleted and all 8 runs retrained every time, so the
+check always tests the current code. Nothing is written under studies/stage2_baseline/.
 
 Usage, from the repo root:
     uv run python studies/stage2_online/check_prefix.py --schedule studies/stage2_baseline/schedule.yaml
@@ -16,16 +17,16 @@ from __future__ import annotations
 
 import argparse
 import csv
+import shutil
 import sys
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from darb.arm_study import Study, check_run, load_study
+from darb.arm_study import Study, load_study
 from darb.experiment import run_job
 from darb.runner import Job, Schedule, estimate_duration, run_queue
 from darb.tracking import get_or_create_experiment
-from darb.training import RUN_INFO
 
 HERE = Path(__file__).resolve().parent
 BASELINE_CONFIG = HERE.parent / "stage2_baseline/config.yaml"
@@ -104,17 +105,23 @@ def prefix_kwargs(baseline: Study, out_root: Path, config_path: Path) -> list[di
     return jobs
 
 
+def clear_prefix_dir(path: Path) -> None:
+    """Deletes the prefix directory so stale runs cannot stand in for the current code.
+
+    Raises:
+        ValueError: If ``path`` is not the prefix directory; nothing else is ever deleted.
+    """
+    if path.resolve() != PREFIX_DIR.resolve():
+        raise ValueError(f"refusing to delete {path}; only {PREFIX_DIR} may be cleared")
+    shutil.rmtree(path, ignore_errors=True)
+
+
 def _queue(baseline: Study, kwargs_list: Sequence[dict[str, Any]]) -> list[Job]:
     queue = []
     for kwargs in kwargs_list:
-        out = Path(kwargs["out_dir"])
-        if (out / RUN_INFO).exists():
-            # A finished run made with other settings must not stand in for the current code and config.
-            check_run(out, kwargs)
-            continue
         task = kwargs["env_id"]
         est = estimate_duration(task, TOTAL_STEPS, [], baseline.step_cost_s(task))
-        queue.append(Job(task, kwargs["arm"], kwargs["seed"], out, kwargs, est))
+        queue.append(Job(task, kwargs["arm"], kwargs["seed"], Path(kwargs["out_dir"]), kwargs, est))
     return queue
 
 
@@ -128,6 +135,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     baseline = load_study(BASELINE_CONFIG)
     kwargs_list = prefix_kwargs(baseline, PREFIX_DIR, ONLINE_CONFIG)
     schedule = Schedule.from_yaml(args.schedule) if args.schedule else Schedule(default_jobs=int(baseline.cfg["jobs"]))
+    clear_prefix_dir(PREFIX_DIR)
     queue = _queue(baseline, kwargs_list)
     PREFIX_DIR.mkdir(parents=True, exist_ok=True)
     # Created before any job starts: processes that each find no database race on MLflow's schema migration.

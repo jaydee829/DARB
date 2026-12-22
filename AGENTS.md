@@ -35,9 +35,9 @@ Planned stages:
 - Online DARB study (`studies/stage2_online/config.yaml`; default and analytic runs reused from stage2_baseline).
   Run in this order, from the repo root, with `--config studies/stage2_online/config.yaml` on each
   `uv run python -m darb.arm_study <command>`: `replay`; `uv run python studies/stage2_online/check_prefix.py
-  --schedule studies/stage2_baseline/schedule.yaml` (prefix check, trains 8 short runs); the smoke study
-  (`--config studies/stage2_online_smoke/config.yaml`, `train` then `analyze`); then `train --seeds 0-4`, `5-9`,
-  `10-14` and `15-19 --tasks Walker2d-v5,Ant-v5`, each with `--schedule studies/stage2_baseline/schedule.yaml`;
+  --schedule studies/stage2_baseline/schedule.yaml` (prefix check; retrains 8 short runs each time, so rerun it after
+  training-code changes); the smoke study (`--config studies/stage2_online_smoke/config.yaml`, `train --schedule studies/stage2_baseline/schedule.yaml`, then
+  `analyze`); whole-branch review; then `train --seeds 0-4`, `5-9`, `10-14` and `15-19 --tasks Walker2d-v5,Ant-v5`, each with `--schedule studies/stage2_baseline/schedule.yaml`;
   then `analyze` alone. The full runs need the author's go-ahead.
 
 ## Working rules
