@@ -199,6 +199,7 @@ def cmd_analyze(study: Study, tasks: Sequence[str]) -> None:
         study.table(pd.DataFrame(pairwise), "pairwise")
     if weights:
         study.table(pd.DataFrame(weights), "weights")
+    pooled_written = False
     if len(per_task) > 1:
         agg = aggregate_rows(per_task, DEFAULT_ARM)
         if agg:
@@ -206,6 +207,12 @@ def cmd_analyze(study: Study, tasks: Sequence[str]) -> None:
             if comparisons:
                 pooled = [row for c in comparisons for row in pooled_rows(task_curves, c, DEFAULT_ARM)]
                 study.table(pd.DataFrame(pooled), "pairwise_aggregate")
+                pooled_written = True
         else:
             skipped = "aggregate.csv and pairwise_aggregate.csv" if comparisons else "aggregate.csv"
             print(f"[arm_study] no analyzed task has a normalization scale; {skipped} not written", flush=True)
+    if not pooled_written:
+        # An equivalence verdict from an earlier analysis must not sit beside tables it no longer matches.
+        stale = study.results / "pairwise_aggregate.csv"
+        stale.unlink(missing_ok=True)
+        stale.with_name(stale.name + ".meta.json").unlink(missing_ok=True)

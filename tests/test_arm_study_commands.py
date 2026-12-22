@@ -212,6 +212,23 @@ def test_analyze_one_task_writes_no_pooled_table(tmp_path, monkeypatch):
     assert not (study.results / "pairwise_aggregate.csv").exists()
 
 
+@pytest.mark.parametrize("tasks", [[HOPPER], None])
+def test_analyze_deletes_stale_pooled_equivalence_table(tmp_path, monkeypatch, tasks):
+    study = _online_study(tmp_path)
+    monkeypatch.setattr(commands, "_tracker_figures", lambda *a, **k: None)
+    cmd_analyze(study, study.tasks)
+    pooled = study.results / "pairwise_aggregate.csv"
+    assert pooled.exists() and pooled.with_name(pooled.name + ".meta.json").exists()
+    if tasks is None:
+        # No normalization scale anywhere: the other way the pooled table is skipped.
+        for task in study.tasks:
+            fill(study, task, range(3), dict.fromkeys(study.cfg["arms"], -1.0))
+    cmd_analyze(study, tasks or study.tasks)
+    assert not pooled.exists()
+    assert not pooled.with_name(pooled.name + ".meta.json").exists()
+    assert (study.results / "pairwise.csv").exists()
+
+
 def test_analyze_without_any_scale_skips_pooled_tables(tmp_path, monkeypatch, capsys):
     study = _online_study(tmp_path)
     for task in study.tasks:

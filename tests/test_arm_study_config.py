@@ -168,7 +168,8 @@ def _baseline(tmp_path):
 def _reusing(tmp_path, reuse=None, arms=None):
     sub = tmp_path / "online"
     sub.mkdir()
-    reuse = reuse or {"config": "../baseline/config.yaml", "arms": ["default", "analytic"]}
+    if reuse is None:
+        reuse = {"config": "../baseline/config.yaml", "arms": ["default", "analytic"]}
     arms = arms or {**ONLINE_ARMS, "analytic": "analytic_raw_weight"}
     return load_study(write_cfg(sub, arms=arms, reuse_runs=reuse))
 
@@ -220,6 +221,19 @@ def test_reuse_runs_without_required_key_rejected(tmp_path, missing):
         _reusing(tmp_path, reuse)
 
 
+@pytest.mark.parametrize("reuse", [{}, {"config": "../baseline/config.yaml", "arms": None}])
+def test_empty_reuse_runs_rejected(tmp_path, reuse):
+    # An empty mapping or a null arm list is a typo, not "reuse nothing"; only an absent or null reuse_runs means that.
+    _baseline(tmp_path)
+    with pytest.raises(ValueError, match="reuse_runs"):
+        _reusing(tmp_path, reuse)
+
+
+def test_absent_or_null_reuse_runs_means_none(tmp_path):
+    assert load_study(write_cfg(tmp_path)).reused is None
+    assert load_study(write_cfg(tmp_path, reuse_runs=None)).reused is None
+
+
 def test_reusing_a_study_that_reuses_runs_rejected(tmp_path):
     # The two studies name each other, so loading one before checking it would never end.
     base = tmp_path / "baseline"
@@ -256,6 +270,9 @@ def test_comparison_with_unknown_arm_rejected(tmp_path):
         ({"reference": "online"}, "itself"),
         ({"equivalence_margin": 0}, "equivalence_margin"),
         ({"equivalence_margin": -0.15}, "equivalence_margin"),
+        ({"equivalence_margin": float("nan")}, "equivalence_margin"),
+        ({"equivalence_margin": float("inf")}, "equivalence_margin"),
+        ({"equivalence_margin": "0.15"}, "equivalence_margin"),
         ({"stability": True}, "stability"),
     ],
 )

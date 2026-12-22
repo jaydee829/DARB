@@ -1,0 +1,102 @@
+# Stage-2 online DARB smoke study (spec 4): the online study's settings with all four arms trained here (no reused
+# runs), seeds 100 and 101 (two, so paired statistics are defined) and 81,920 steps per task, to exercise training,
+# the weight schedule, analysis and the comparisons before the full runs. Paths are relative to this file. Run, from
+# the repo root, `uv run python -m darb.arm_study train --config studies/stage2_online_smoke/config.yaml`, then
+# `analyze`. Its results only show that the pipeline runs; do not read them as findings.
+experiment: stage2_online_smoke
+data_dir: data
+results_dir: results
+# MLflow store root; null means the repo-root mlflow/ shared by every study.
+mlflow_root: null
+# Spec-1 analytic bounds: the analytic arm's weights and the tracker's analytic reference.
+analytic_csv: ../analytic_gradients/results/analytic_bounds.csv
+
+# default and analytic are the baseline's arms. online sets each dense weight to k_i / range_i from the largest
+# per-step change and the range seen so far; online_averaged moves the applied weights towards that target with a
+# 20,000-step half-life. Both start from even weights after a 2,048-step warm-up (darb.online.OnlineConfig).
+arms:
+  default: null
+  analytic: analytic_raw_weight
+  online: {online: {smoothing_half_life: null}}
+  online_averaged: {online: {smoothing_half_life: 20000}}
+
+# Two seeds, so paired statistics are defined.
+seeds: [100, 101]
+
+comparisons:
+  - {arm: online, reference: analytic, equivalence_margin: 0.15}
+  - {arm: online_averaged, reference: online, stability: true}
+  - {arm: online_averaged, reference: analytic}
+# Smoke budget: 81,920 steps on every task (two 40,960-step eval intervals, whole rollouts); step_cost_s as in the
+# baseline.
+# PPO and env settings (ADR-019): RL Zoo ppo.yml at eec15dc22e, one source for every task; provenance of each value
+# in docs/hyperparameters.md (pinned by tests/test_stage2_configs.py). Hopper and Ant use RL Zoo's untuned
+# mujoco-defaults entry (SB3 defaults), Walker2d and HalfCheetah its tuned entries; Ant-v5 drops cfrc_ext from the
+# observation (27 dims, parity with the published baseline). Rollouts: 512 steps (Walker2d, HalfCheetah), 2048 (Hopper,
+# Ant); 40,960-step eval intervals are whole rollouts on every task.
+tasks:
+  Hopper-v5:
+    total_timesteps: 81920
+    step_cost_s: 0.0045
+  Walker2d-v5:
+    total_timesteps: 81920
+    step_cost_s: 0.0108
+    ppo_kwargs:
+      batch_size: 32
+      n_steps: 512
+      gamma: 0.99
+      learning_rate: 5.05041e-05
+      ent_coef: 0.000585045
+      clip_range: 0.1
+      n_epochs: 20
+      gae_lambda: 0.95
+      max_grad_norm: 1
+      vf_coef: 0.871923
+  HalfCheetah-v5:
+    total_timesteps: 81920
+    step_cost_s: 0.0079
+    ppo_kwargs:
+      batch_size: 64
+      n_steps: 512
+      gamma: 0.98
+      learning_rate: 2.0633e-05
+      ent_coef: 0.000401762
+      clip_range: 0.1
+      n_epochs: 20
+      gae_lambda: 0.92
+      max_grad_norm: 0.8
+      vf_coef: 0.58096
+      policy_kwargs: {log_std_init: -2, ortho_init: false, activation_fn: ReLU, net_arch: {pi: [256, 256], vf: [256, 256]}}
+  Ant-v5:
+    total_timesteps: 81920
+    step_cost_s: 0.0053
+    env_kwargs: {include_cfrc_ext_in_observation: false}
+# Timing runs, as in the pilot, train 24 eval intervals.
+timing_timesteps: 983040
+n_envs: 1
+# Per-task settings above; SB3 defaults where a task sets none.
+ppo_kwargs: {}
+
+# Eval points every 40,960 steps (80 rollouts of 512 steps, 20 of 2048).
+eval_every: 40960
+eval_episodes: 5
+final_eval_episodes: 30
+# Env steps (one env since ADR-019: about 49 rollouts of 2,048 or 195 of 512); only sets the diagnostic decayed
+# max (raw logs keep every row).
+half_life: 100000
+
+# Budget rule and timing limits (see the spec's budget and timing sections).
+budget_headroom: 0.8
+overhead_limit: 0.5
+extra_block_width: 0.25
+
+jobs: 4
+torch_threads: 1
+poll_s: 30
+# Fallback for the runner's start-time bound; every task sets its own step_cost_s under `tasks` (see the header).
+step_cost_s: 0.008
+
+# Tracker figures: one arm (tracked dynamics depend on the policy) and one sparse-event variant (the stage-1 ruling).
+tracker_plot_arm: default
+tracker_plot_variant: exclude_sparse_events
+tracker_plot_every: 40960

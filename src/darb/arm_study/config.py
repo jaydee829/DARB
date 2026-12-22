@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 from typing import Any
@@ -207,8 +208,13 @@ def _validate_comparisons(cfg: dict[str, Any]) -> None:
         if comparison.arm == comparison.reference:
             raise ValueError(f"comparisons: {comparison.arm!r} is compared with itself")
         margin = comparison.equivalence_margin
-        if margin is not None and margin <= 0:
-            raise ValueError(f"comparisons: equivalence_margin must be positive, got {margin} in {given}")
+        # NaN and infinity would make every interval look equivalent or none, and a string would fail late.
+        if margin is not None and (
+            isinstance(margin, bool) or not isinstance(margin, int | float) or not math.isfinite(margin) or margin <= 0
+        ):
+            raise ValueError(
+                f"comparisons: equivalence_margin must be a finite positive number, got {margin!r} in {given}"
+            )
         # Only online runs save the value diagnostics the stability measures need.
         if comparison.stability and not all(_is_online_spec(cfg["arms"][arm]) for arm in pair):
             raise ValueError(f"comparisons: stability needs two online arms, got {pair}")
@@ -283,9 +289,12 @@ def load_study(config_path: Path) -> Study:
 def _load_reused(cfg: dict[str, Any], base: Path) -> Study | None:
     """Loads the study named by ``reuse_runs`` and checks that each reused arm is a finished, non-online arm there."""
     reuse = cfg.get("reuse_runs")
-    if not reuse:
+    # Only an absent or null entry means "reuse nothing"; an empty one is a typo that would silently retrain.
+    if reuse is None:
         return None
-    missing = [k for k in ("config", "arms") if k not in reuse]
+    if not isinstance(reuse, dict):
+        raise ValueError(f"reuse_runs must be a mapping with `config` and `arms`, got {reuse!r}")  # noqa: TRY004
+    missing = [k for k in ("config", "arms") if reuse.get(k) is None]
     if missing:
         raise ValueError(f"reuse_runs needs `config` and `arms`; missing {missing}")
     other_path = (base / reuse["config"]).resolve()
