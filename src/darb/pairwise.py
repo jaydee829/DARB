@@ -121,6 +121,12 @@ def _defined(v: np.ndarray | None) -> np.ndarray:
     return v
 
 
+def _require_explained_variance(task: str, data: TaskCurves, comparison: Comparison) -> None:
+    for arm in (comparison.arm, comparison.reference):
+        if arm not in data.explained_variance:
+            raise ValueError(f"explained variance is missing for task {task!r}, arm {arm!r}")
+
+
 def _pair_row(
     task: str, comparison: Comparison, measure: str, ref: np.ndarray | None, arm: np.ndarray | None, n_seeds: int
 ) -> dict:
@@ -149,8 +155,10 @@ def pairwise_rows(task: str, data: TaskCurves, comparison: Comparison, default_a
     The threshold and the normalization scale always come from ``default_arm``, whatever the reference is.
     Steps to threshold is NaN when the default arm did not improve, and the normalized measures (``norm_auc``,
     ``largest_fall``) are NaN when the task has no scale; the other measures are still reported.
-    ``explained_variance`` is as logged and is skipped when either arm has none.
+    ``explained_variance`` is as logged.
     """
+    if comparison.stability:
+        _require_explained_variance(task, data, comparison)
     arm_vals = _seed_values(data, comparison.arm, default_arm)
     ref_vals = _seed_values(data, comparison.reference, default_arm)
     n = len(data.curves[comparison.arm])
@@ -158,10 +166,7 @@ def pairwise_rows(task: str, data: TaskCurves, comparison: Comparison, default_a
     if comparison.stability:
         rows.append(_pair_row(task, comparison, "largest_fall", ref_vals["largest_fall"], arm_vals["largest_fall"], n))
         ev = data.explained_variance
-        if comparison.arm in ev and comparison.reference in ev:
-            rows.append(
-                _pair_row(task, comparison, "explained_variance", ev[comparison.reference], ev[comparison.arm], n)
-            )
+        rows.append(_pair_row(task, comparison, "explained_variance", ev[comparison.reference], ev[comparison.arm], n))
     return rows
 
 
@@ -173,11 +178,15 @@ def pooled_rows(tasks: Mapping[str, TaskCurves], comparison: Comparison, default
     shown to be practically equal; False means only "not shown", not "different".
 
     Tasks with no normalization scale are left out of every measure and listed in ``excluded_tasks``.
-    ``explained_variance`` pools the tasks where both arms logged it.
+    ``explained_variance`` pools every task.
 
     Raises:
-        ValueError: If no task has a normalization scale.
+        ValueError: If no task has a normalization scale, or, with ``stability``, if either arm lacks explained
+            variance on any task.
     """
+    if comparison.stability:
+        for task, data in tasks.items():
+            _require_explained_variance(task, data, comparison)
     scores: dict[str, dict[str, tuple[np.ndarray, np.ndarray]]] = {}
     excluded = []
     for task, data in tasks.items():
@@ -203,13 +212,10 @@ def pooled_rows(tasks: Mapping[str, TaskCurves], comparison: Comparison, default
     if not scores:
         raise ValueError(f"no task has a normalization scale for {comparison.arm} vs {comparison.reference}")
     if comparison.stability:
-        both = {
+        scores["explained_variance"] = {
             t: (d.explained_variance[comparison.reference], d.explained_variance[comparison.arm])
             for t, d in tasks.items()
-            if comparison.arm in d.explained_variance and comparison.reference in d.explained_variance
         }
-        if both:
-            scores["explained_variance"] = both
     margin = comparison.equivalence_margin
     rows = []
     for measure, by_task in scores.items():

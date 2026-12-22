@@ -107,7 +107,7 @@ def test_steps_to_threshold_nan_when_default_did_not_improve():
 
 def test_no_scale_task_pairwise_nan_and_pooled_excluded():
     flat = np.tile([5.0, 4.0, 3.0], (6, 1))
-    t_bad = _task({"d": flat, "a": flat - 1})
+    t_bad = _task({"d": flat, "a": flat - 1}, {"d": np.zeros(6), "a": np.zeros(6)})
     by = _rows_by_measure(pw.pairwise_rows("B", t_bad, pw.Comparison("a", "d", stability=True), "d"))
     assert np.isnan(by["norm_auc"]["diff"]) and np.isnan(by["largest_fall"]["diff"])
     assert not np.isnan(by["auc"]["diff"])
@@ -152,3 +152,21 @@ def test_stability_rows_only_when_requested():
     p_off = pw.pairwise_rows("A", tasks["A"], pw.Comparison("a", "d"), "d")
     p_on = pw.pairwise_rows("A", tasks["A"], pw.Comparison("a", "d", stability=True), "d")
     assert len(p_on) == len(p_off) + 2
+
+
+def test_missing_explained_variance_raises_when_stability_requested():
+    cmp = pw.Comparison("a", "d", stability=True)
+    no_ev = _task({"d": _curves(), "a": _curves(8, 1)}, {"d": np.zeros(8)})
+    with pytest.raises(ValueError, match=r"task 'A'.*'a'"):
+        pw.pairwise_rows("A", no_ev, cmp, "d")
+    with pytest.raises(ValueError, match=r"task 'A'.*'a'"):
+        pw.pooled_rows({"A": no_ev}, cmp, "d")
+    ok = _task({"d": _curves(), "a": _curves(8, 1)}, {"d": np.zeros(8), "a": np.zeros(8)})
+    with pytest.raises(ValueError, match=r"task 'B'.*'d'"):
+        pw.pooled_rows({"A": ok, "B": _task({"d": _curves(), "a": _curves()}, {"a": np.zeros(8)})}, cmp, "d")
+
+
+def test_missing_explained_variance_ignored_without_stability():
+    no_ev = _task({"d": _curves(), "a": _curves(8, 1)})
+    assert len(pw.pairwise_rows("A", no_ev, pw.Comparison("a", "d"), "d")) == len(pw.MEASURES)
+    assert len(pw.pooled_rows({"A": no_ev}, pw.Comparison("a", "d"), "d")) == 2
