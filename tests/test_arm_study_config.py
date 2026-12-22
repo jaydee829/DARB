@@ -4,6 +4,7 @@ import pytest
 from arm_study_fakes import write_cfg
 
 from darb.arm_study import SETTINGS_KEYS, StaleRunError, check_run, load_study
+from darb.pairwise import Comparison
 
 
 def test_job_kwargs_per_task(tmp_path):
@@ -208,3 +209,58 @@ def test_old_run_json_without_online_key_is_not_stale(tmp_path):
     kw_online = {**kw, "online": {"smoothing_half_life": None}}
     with pytest.raises(StaleRunError, match="online"):
         check_run(out, kw_online)
+
+
+@pytest.mark.parametrize("missing", ["config", "arms"])
+def test_reuse_runs_without_required_key_rejected(tmp_path, missing):
+    _baseline(tmp_path)
+    reuse = {"config": "../baseline/config.yaml", "arms": ["default"]}
+    del reuse[missing]
+    with pytest.raises(ValueError, match=f"reuse_runs.*{missing}"):
+        _reusing(tmp_path, reuse)
+
+
+def test_reusing_a_study_that_reuses_runs_rejected(tmp_path):
+    # The two studies name each other, so loading one before checking it would never end.
+    base = tmp_path / "baseline"
+    base.mkdir()
+    write_cfg(base, reuse_runs={"config": "../online/config.yaml", "arms": ["default"]})
+    with pytest.raises(ValueError, match=r"reuse_runs.*baseline/config\.yaml"):
+        _reusing(tmp_path)
+
+
+def test_comparisons_loaded(tmp_path):
+    comparisons = [
+        {"arm": "online", "reference": "default", "equivalence_margin": 0.15},
+        {"arm": "online_averaged", "reference": "online", "stability": True},
+    ]
+    study = load_study(write_cfg(tmp_path, arms=ONLINE_ARMS, comparisons=comparisons))
+    assert study.comparisons == [
+        Comparison("online", "default", equivalence_margin=0.15),
+        Comparison("online_averaged", "online", stability=True),
+    ]
+    assert load_study(write_cfg(tmp_path)).comparisons == []
+
+
+def test_comparison_with_unknown_arm_rejected(tmp_path):
+    for bad in ({"arm": "nope", "reference": "default"}, {"arm": "online", "reference": "nope"}):
+        with pytest.raises(ValueError, match="comparisons.*nope"):
+            load_study(write_cfg(tmp_path, arms=ONLINE_ARMS, comparisons=[bad]))
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"margin": 0.15}, "margin"),
+        ({"reference": None}, "reference"),
+        ({"reference": "online"}, "itself"),
+        ({"equivalence_margin": 0}, "equivalence_margin"),
+        ({"equivalence_margin": -0.15}, "equivalence_margin"),
+        ({"stability": True}, "stability"),
+    ],
+)
+def test_bad_comparison_rejected(tmp_path, change, message):
+    comparison = {"arm": "online", "reference": "default", **change}
+    comparison = {k: v for k, v in comparison.items() if v is not None}
+    with pytest.raises(ValueError, match=f"comparisons.*{message}"):
+        load_study(write_cfg(tmp_path, arms=ONLINE_ARMS, comparisons=[comparison]))

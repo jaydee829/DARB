@@ -12,11 +12,20 @@ import pandas as pd
 from darb.analysis import aggregate_rows, arm_comparison_rows, load_eval_curves, seed_block_row
 from darb.arm_study.config import DEFAULT_ARM, Study, check_run
 from darb.experiment import run_job
-from darb.plots import plot_df_vs_bound, plot_kc_error, plot_learning_curves, tracker_curves
+from darb.online import SCHEDULE_FILE, load_schedule
+from darb.pairwise import TaskCurves, load_explained_variance, pairwise_rows, pooled_rows
+from darb.plots import (
+    plot_df_vs_bound,
+    plot_kc_error,
+    plot_learning_curves,
+    plot_weight_trajectories,
+    tracker_curves,
+)
 from darb.runner import Job, Schedule, estimate_duration, run_queue
 from darb.tracker_log import analytic_reference
 from darb.tracking import MLFLOW_DIR, get_or_create_experiment
 from darb.training import RUN_INFO
+from darb.weight_analysis import load_applied_weights, weight_ratio_rows
 
 
 def _finished_run_jsons(study: Study) -> list[dict]:
@@ -66,6 +75,11 @@ def cmd_train(
         raise SystemExit(f"[arm_study] incomplete runs ({why}): {names}")
 
 
+def _reused_from(study: Study, arm: str) -> str:
+    """Names the study a reused arm's runs come from, for error messages; empty for this study's own arms."""
+    return f" (reused from {study.reused.config_path})" if arm in study.reused_arms and study.reused else ""
+
+
 def arm_run_dirs(study: Study, task: str) -> dict[str, list[Path]]:
     """Complete run dirs per arm, sorted by seed; every arm must hold the same seeds, so rows pair by position."""
     seeds_by_arm: dict[str, list[int]] = {}
@@ -75,16 +89,16 @@ def arm_run_dirs(study: Study, task: str) -> dict[str, list[Path]]:
     ref = seeds_by_arm[DEFAULT_ARM]
     if not ref:
         raise FileNotFoundError(
-            f"no complete {DEFAULT_ARM} {task} runs under {study.runs_root(DEFAULT_ARM)}; run the train command first"
+            f"no complete {DEFAULT_ARM} {task} runs under {study.runs_root(DEFAULT_ARM)}"
+            f"{_reused_from(study, DEFAULT_ARM)}; train them first"
         )
     union = sorted(set().union(*seeds_by_arm.values()))
     for arm, seeds in seeds_by_arm.items():
         if seeds != union:
             missing = [s for s in union if s not in seeds]
-            where = f" (reused from {study.reused.config_path})" if arm in study.reused_arms and study.reused else ""
             raise ValueError(
-                f"{task}: arm {arm!r}{where} is missing seeds {missing} (it has {seeds}, the union over arms is "
-                f"{union}); pairing needs the same seeds"
+                f"{task}: arm {arm!r}{_reused_from(study, arm)} is missing seeds {missing} "
+                f"(it has {seeds}, the union over arms is {union}); pairing needs the same seeds"
             )
     out = {}
     for arm in study.cfg["arms"]:
@@ -114,8 +128,39 @@ def _tracker_figures(study: Study, task: str, dirs: dict[str, list[Path]]) -> No
     study.figure(kc_fig, f"{task}/kc_error")
 
 
+def _weight_outputs(study: Study, task: str, dirs: dict[str, list[Path]]) -> list[dict]:
+    """Saves the task's weight-trajectory figure and returns the final weight-ratio rows of its online arms."""
+    analytic = study.analytic_weights(task)
+    steps, names = None, None
+    applied: dict[str, np.ndarray] = {}
+    rows: list[dict] = []
+    for arm in filter(study.is_online, dirs):
+        arm_steps, arm_names, applied[arm] = load_applied_weights(dirs[arm])
+        if steps is None:
+            steps, names = arm_steps, arm_names
+        elif arm_names != names or not np.array_equal(arm_steps, steps):
+            raise ValueError(f"{task}: arm {arm!r} was updated at different steps or has other dense components")
+        rows += weight_ratio_rows(task, arm, applied[arm][:, -1], arm_names, analytic)
+    if steps is None or names is None:
+        return rows
+    # The env's own weights, as recorded by the runs; every run of a task has the same ones.
+    default = load_schedule(dirs[next(iter(applied))][0] / SCHEDULE_FILE).k_gym
+    references = {"analytic": analytic, "default": dict(zip(names, default.tolist(), strict=True))}
+    study.figure(plot_weight_trajectories(steps, applied, names, references, task), f"{task}/weight_trajectories")
+    return rows
+
+
 def cmd_analyze(study: Study, tasks: Sequence[str]) -> None:
-    """Writes the comparison, seed-block and aggregate tables and the per-task figures for ``tasks``."""
+    """Writes the comparison tables and per-task figures for ``tasks``.
+
+    Always writes the comparison, seed-block and (for more than one task) aggregate tables. Configured
+    ``comparisons`` add the pairwise tables, and online arms add the weight-ratio table and trajectory figures.
+    """
+    comparisons = study.comparisons
+    stability_arms = {arm for c in comparisons if c.stability for arm in (c.arm, c.reference)}
+    pairwise: list[dict] = []
+    weights: list[dict] = []
+    task_curves: dict[str, TaskCurves] = {}
     comparison: list[dict] = []
     blocks: list[dict] = []
     per_task: dict[str, tuple[np.ndarray, dict[str, np.ndarray], int]] = {}
@@ -142,12 +187,25 @@ def cmd_analyze(study: Study, tasks: Sequence[str]) -> None:
         per_task[task] = (steps, curves, budget)
         study.figure(plot_learning_curves(steps, curves, task), f"{task}/learning_curves")
         _tracker_figures(study, task, dirs)
+        explained = {arm: load_explained_variance(dirs[arm]) for arm in dirs if arm in stability_arms}
+        task_curves[task] = TaskCurves(steps, curves, budget, explained)
+        for c in comparisons:
+            pairwise += pairwise_rows(task, task_curves[task], c, DEFAULT_ARM)
+        weights += _weight_outputs(study, task, dirs)
 
     study.table(pd.DataFrame(comparison), "comparison")
     study.table(pd.DataFrame(blocks), "seed_blocks")
+    if pairwise:
+        study.table(pd.DataFrame(pairwise), "pairwise")
+    if weights:
+        study.table(pd.DataFrame(weights), "weights")
     if len(per_task) > 1:
         agg = aggregate_rows(per_task, DEFAULT_ARM)
         if agg:
             study.table(pd.DataFrame(agg), "aggregate")
+            if comparisons:
+                pooled = [row for c in comparisons for row in pooled_rows(task_curves, c, DEFAULT_ARM)]
+                study.table(pd.DataFrame(pooled), "pairwise_aggregate")
         else:
-            print("[arm_study] no analyzed task has a normalization scale; aggregate.csv not written", flush=True)
+            skipped = "aggregate.csv and pairwise_aggregate.csv" if comparisons else "aggregate.csv"
+            print(f"[arm_study] no analyzed task has a normalization scale; {skipped} not written", flush=True)
