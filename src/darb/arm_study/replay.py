@@ -28,8 +28,8 @@ CHANGE_KINDS = ("consecutive", "action")
 FREEZE_STEPS = {"freeze_100k": 100_000, "freeze_400k": 400_000}
 AVERAGE_HALF_LIFE = 20_000
 JUMP_AFTER = 40_960
-# 10% in log ratio, the tolerance of ``settle_step``.
-SETTLE_TOLERANCE = 0.1
+# Within 10% means a factor of 1.1 either way, the tolerance of ``settle_step`` in log ratio.
+SETTLE_TOLERANCE = math.log(1.1)
 REPLAY_FILE = "weight_replay"
 
 NOTES = (
@@ -44,9 +44,11 @@ NOTES = (
     "final_ratio: that weight divided by the first dense component's weight (empty for the first component). "
     "largest_jump_after_40960: over updates after step 40,960, the largest change between consecutive updates of "
     "the ratio to the first dense component, as exp(max |difference of log ratio|) - 1; NaN if any seed has no such "
-    "update. settle_step: the step of the first update after the last one whose log ratio is more than 0.1 from the "
-    "log of the naive rule's final ratio for the same change kind and statistic; 0 if never outside, NaN if "
-    "outside at the end (or in any seed)."
+    "update (an error if a non-first component has none in some seed). settle_step: the step of the first update "
+    "after the last one whose ratio differs by more than a factor of 1.1 (either way) from the naive rule's final "
+    "ratio for the same change kind and statistic; 0 if never outside; a seed outside at the end has not settled "
+    "and counts as infinitely late in the median over seeds, which is NaN when that median is infinite. "
+    "n_settled: the number of seeds that settled."
 )
 
 
@@ -182,7 +184,7 @@ def replay_run(log: TrackerLog, k_gym: Mapping[str, float], rollout_rows: int, h
                 if c:
                     ratio = w[:, c] / w[:, 0]
                     record["final_ratio"] = ratio[-1]
-                    record["largest_jump_after_40960"] = largest_jump(ratio, steps)
+                    record["largest_jump_after_40960"] = largest_jump(ratio, steps, JUMP_AFTER)
                     record["settle_step"] = settle_step(ratio, reference[c], steps)
                 records.append(record)
     return pd.DataFrame.from_records(records)
@@ -218,8 +220,41 @@ def _default_runs(study: Study, task: str) -> dict[int, Path]:
     return dirs
 
 
-def _median(series: pd.Series) -> float:
-    return float(series.median(skipna=False))
+METRICS = ("final_weight", "final_ratio", "largest_jump_after_40960")
+
+
+def summarize_seeds(table: pd.DataFrame) -> pd.DataFrame:
+    """Median over seeds of every metric per task, change kind, statistic, schedule and component.
+
+    Args:
+        table: Per-run ``replay_run`` rows with ``task``, ``seed`` and ``first`` (the row is the first dense
+            component, whose ratio columns are empty by design) added.
+
+    Returns:
+        One row per cell with the medians, ``n_seeds`` and ``n_settled``. A seed that never settled counts as
+        infinitely late in the ``settle_step`` median, which is NaN when that median is infinite.
+
+    Raises:
+        ValueError: If a metric is NaN where a value is expected.
+    """
+    expected = table.assign(
+        final_ratio=table.final_ratio.where(~table["first"], 0.0),
+        largest_jump_after_40960=table.largest_jump_after_40960.where(~table["first"], 0.0),
+    )
+    for metric in METRICS:
+        bad = expected[expected[metric].isna()]
+        if len(bad):
+            where = bad[["task", "seed", "change_kind", "statistic", "schedule", "component"]].iloc[0].to_dict()
+            raise ValueError(f"{metric} is NaN where a value is expected: {where}")
+    keys = ["task", "change_kind", "statistic", "schedule", "component"]
+    grouped = table.groupby(keys, sort=False)
+    out = grouped[list(METRICS)].median()
+    late = table.settle_step.where(table.settle_step.notna() | table["first"], np.inf).where(~table["first"])
+    out["settle_step"] = late.groupby([table[k] for k in keys], sort=False).median().replace(np.inf, np.nan)
+    out["n_seeds"] = grouped.seed.nunique()
+    settled = table.settle_step.notna().groupby([table[k] for k in keys], sort=False).sum()
+    out["n_settled"] = settled.where(~grouped["first"].first())
+    return out.reset_index()
 
 
 def cmd_replay(study: Study, tasks: Sequence[str]) -> None:
@@ -250,14 +285,11 @@ def cmd_replay(study: Study, tasks: Sequence[str]) -> None:
                 futures[job] = (task, seed)
         for job in as_completed(futures):
             task, seed = futures[job]
-            frames.append(job.result().assign(task=task, seed=seed))
+            result = job.result()
+            frames.append(result.assign(task=task, seed=seed, first=result.component == result.component.iloc[0]))
             print(f"[replay] {task} seed {seed} done ({len(frames)}/{len(futures)})", flush=True)
     table = pd.concat(frames, ignore_index=True)
-    keys = ["task", "change_kind", "statistic", "schedule", "component"]
-    metrics = ["final_weight", "final_ratio", "largest_jump_after_40960", "settle_step"]
-    grouped = table.groupby(keys, sort=False)
-    out = grouped[metrics].agg(_median)
-    out["n_seeds"] = grouped.seed.nunique()
+    out = summarize_seeds(table)
     order = {t: i for i, t in enumerate(tasks)}
-    out = out.reset_index().sort_values("task", key=lambda s: s.map(order), kind="stable")
+    out = out.sort_values("task", key=lambda s: s.map(order), kind="stable")
     study.table(out, REPLAY_FILE, notes=NOTES)

@@ -13,6 +13,7 @@ from darb.arm_study.replay import (
     largest_jump,
     replay_run,
     settle_step,
+    summarize_seeds,
 )
 from darb.online_rule import RunningStats, even_weights, smoothing_factor, step_towards, target_weights
 from darb.provenance import write_meta
@@ -21,6 +22,8 @@ from darb.tracker_log import TrackerLog, save_log
 K_GYM = {"forward": 1.0, "ctrl": 0.01}
 ROLLOUT = 64
 N_ROLLOUTS = 12
+# Long enough (2 envs x 64 rows x 330 rollouts) to pass the step threshold of the jump measure.
+LONG = 330
 
 
 def synthetic_log(seed: int = 0, n_envs: int = 2, rollouts: int = N_ROLLOUTS) -> TrackerLog:
@@ -134,6 +137,15 @@ def test_settle_step_definition():
     assert np.isnan(settle_step(np.array([2.0, 2.0, 2.0, 2.0, 3.0]), ref, steps))
 
 
+def test_settle_tolerance_is_a_factor_of_1_1():
+    steps = np.array([100, 200])
+    outside = np.array([1.10 * (1 + 1e-6), 1.0])
+    inside = np.array([1.0999, 1.0])
+    assert settle_step(outside, 1.0, steps) == 200
+    assert settle_step(inside, 1.0, steps) == 0
+    assert settle_step(1 / outside, 1.0, steps) == 200
+
+
 def test_largest_jump_uses_updates_after_threshold():
     steps = np.array([10, 20, 40_000, 50_000, 60_000])
     ratio = np.array([1.0, 100.0, 100.0, 110.0, 110.0])
@@ -160,8 +172,50 @@ def _study_with_logs(tmp_path, seeds=(0, 1), tasks=("Hopper-v5",)):
     for task in tasks:
         for seed in seeds:
             fake_run(study, task, "default", seed, [0.0] * (study.budget(task) // 8192 + 1))
-            save_log(synthetic_log(seed), study.run_dir(task, "default", seed) / "tracker.npz")
+            save_log(synthetic_log(seed, rollouts=LONG), study.run_dir(task, "default", seed) / "tracker.npz")
     return study
+
+
+def seed_table(settle: list[float]) -> pd.DataFrame:
+    """One cell (two components) per seed, with the given settle steps for the second component."""
+    frames = []
+    for seed, value in enumerate(settle):
+        frames.append(
+            pd.DataFrame(
+                {
+                    "change_kind": "consecutive",
+                    "statistic": "max",
+                    "schedule": "naive",
+                    "component": ["forward", "ctrl"],
+                    "final_weight": [1.0, 0.2],
+                    "final_ratio": [np.nan, 0.2],
+                    "largest_jump_after_40960": [np.nan, 0.1],
+                    "settle_step": [np.nan, value],
+                    "task": "Hopper-v5",
+                    "seed": seed,
+                    "first": [True, False],
+                }
+            )
+        )
+    return pd.concat(frames, ignore_index=True)
+
+
+def test_unsettled_seed_counts_as_infinitely_late():
+    out = summarize_seeds(seed_table([100.0, 300.0, np.nan]))
+    ctrl = out[out.component == "ctrl"].iloc[0]
+    assert ctrl.settle_step == 300.0 and ctrl.n_settled == 2 and ctrl.n_seeds == 3
+    out = summarize_seeds(seed_table([100.0, np.nan, np.nan]))
+    ctrl = out[out.component == "ctrl"].iloc[0]
+    assert np.isnan(ctrl.settle_step) and ctrl.n_settled == 1
+    first = out[out.component == "forward"].iloc[0]
+    assert np.isnan(first.final_ratio) and np.isnan(first.settle_step) and np.isnan(first.n_settled)
+
+
+def test_unexpected_nan_raises():
+    table = seed_table([100.0, 200.0])
+    table.loc[(table.seed == 1) & (table.component == "ctrl"), "final_ratio"] = np.nan
+    with pytest.raises(ValueError, match="final_ratio"):
+        summarize_seeds(table)
 
 
 def test_cmd_replay_writes_medians_and_notes(tmp_path, monkeypatch):
@@ -177,12 +231,22 @@ def test_cmd_replay_writes_medians_and_notes(tmp_path, monkeypatch):
         & (out.component == "ctrl")
     ].iloc[0]
     per_seed = [
-        final_weights(replay_run(synthetic_log(s), K_GYM, ROLLOUT, 10000), "consecutive", "max", "naive")["ctrl"]
+        final_weights(
+            replay_run(synthetic_log(s, rollouts=LONG), K_GYM, ROLLOUT, 10000), "consecutive", "max", "naive"
+        )["ctrl"]
         for s in (0, 1)
     ]
     assert row.final_weight == pytest.approx(np.median(per_seed), rel=1e-8)
     notes = json.loads((study.results / "weight_replay.csv.meta.json").read_text())["notes"]
-    for word in ("final_ratio", "largest_jump_after_40960", "settle_step", "final_weight", "first rollout"):
+    for word in (
+        "final_ratio",
+        "largest_jump_after_40960",
+        "settle_step",
+        "final_weight",
+        "first rollout",
+        "n_settled",
+        "infinitely late",
+    ):
         assert word in notes
 
 
