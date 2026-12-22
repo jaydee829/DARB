@@ -139,7 +139,7 @@ alter the policy and hence the data.
 - Scale: the baseline's per-task normalization (default step-0 IQM is 0, default final IQM is 1). IQM and paired
   stratified bootstrap as in the baseline (10,000 resamples).
 - **Primary test:** `online` against `analytic`, normalized AUC pooled over the four tasks. They are declared equivalent
-  if the 90% interval of the difference lies inside **±0.15** (two one-sided tests at 5%). (Claude's proposal.)
+  if the 90% interval of the difference lies inside **±0.15** (two one-sided tests at 5%). (Margin approved by the author before any online run.)
   - Chance of passing if the arms are truly equal, simulated from the baseline's analytic-arm seeds: about 97% at ±0.15
     and 63% at ±0.10.
   - Outside the margin but including 0 means "not shown", not "different". The 95% interval is reported too.
