@@ -25,7 +25,8 @@ from darb.online import (
     run_warmup,
     save_schedule,
 )
-from darb.tracker_log import load_log
+from darb.online_rule import RunningStats, target_weights
+from darb.tracker_log import TrackerLog, load_log
 from darb.training import build_model
 
 ENV = "Hopper-v5"
@@ -225,3 +226,44 @@ def test_weights_logged_to_active_mlflow_run(tmp_path: Path, monkeypatch: pytest
         want = {f"online/target/{n}": s.target[row, i] for i, n in enumerate(s.names)}
         want |= {f"online/applied/{n}": s.applied[row, i] for i, n in enumerate(s.names)}
         assert metrics == want
+
+
+@pytest.mark.parametrize("seed", [0, 1, 2, 6, 7, 9])
+def test_recompute_equals_the_live_rule_exactly_with_three_dense_components(seed: int) -> None:
+    # sum() over plain floats is compensated in Python 3.12 and over np.float64 it is not, so with three or more
+    # components the two paths disagreed in the last place.
+    names, kinds = ["a", "b", "c", "s"], ["dense", "dense", "dense", "sparse"]
+    rows, n_envs, n = 64, 2, 3
+    k_gym = np.array([0.7, 1.3, 0.37])
+    rng = np.random.default_rng(seed)
+    f = (rng.normal(size=(rows * 4, n_envs, 4)) * rng.uniform(0.1, 10, size=4)).astype(np.float32)
+    f[..., 3] = 0.0
+    log = TrackerLog(
+        names=names,
+        kinds=kinds,
+        f=f,
+        f0=f.copy(),
+        terminated=np.zeros(f.shape[:2], dtype=bool),
+        truncated=np.zeros(f.shape[:2], dtype=bool),
+        dt=0.01,
+        timestep0=100,
+    )
+    live = RunningStats(names, kinds)
+    live.f_min, live.f_max, live.max_abs_df = np.full(n, -0.1), np.full(n, 0.1), np.full(n, 0.01)
+    start = WeightSchedule(
+        names=names[:n],
+        k_gym=k_gym,
+        step=np.array([0]),
+        f_min=live.f_min[None].copy(),
+        f_max=live.f_max[None].copy(),
+        max_abs_df=live.max_abs_df[None].copy(),
+        target=np.ones((1, n)),
+        applied=np.ones((1, n)),
+    )
+    got = recompute_schedule(log, start, OnlineConfig(smoothing_half_life=None), rows)
+    for r in range(1, 5):
+        for t in range((r - 1) * rows, r * rows):
+            live.push(f[t], np.zeros(n_envs, dtype=bool))
+        w = target_weights(live, dict(zip(names[:n], k_gym.tolist(), strict=True)))
+        want = np.array([w[name] for name in names[:n]])
+        np.testing.assert_array_equal(got.target[r], want)

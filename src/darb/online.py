@@ -299,8 +299,11 @@ def recompute_schedule(
     target, applied = [start.target[0]], [start.applied[0]]
     for lo, hi, df in zip(f_min[1:], f_max[1:], max_abs_df[1:], strict=True):
         span = hi - lo
+        # Plain floats, as the live rule passes: sum() is compensated only for them, so np.float64 inputs would
+        # differ in the last place once three or more components are dense.
         w = calculate_weights(
-            {n: [0.0, r] for n, r in zip(names, span, strict=True)}, dict(zip(names, df, strict=True))
+            {n: [0.0, r] for n, r in zip(names, span.tolist(), strict=True)},
+            dict(zip(names, df.tolist(), strict=True)),
         )
         total = sum((start.k_gym * span).tolist())
         k = calculate_gain(total, calculate_c_gain(w))

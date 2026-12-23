@@ -113,7 +113,9 @@ def clear_prefix_dir(path: Path) -> None:
     """
     if path.resolve() != PREFIX_DIR.resolve():
         raise ValueError(f"refusing to delete {path}; only {PREFIX_DIR} may be cleared")
-    shutil.rmtree(path, ignore_errors=True)
+    # A failed deletion must stop the check, or stale runs could stand in for the current code.
+    if path.exists():
+        shutil.rmtree(path)
 
 
 def _queue(baseline: Study, kwargs_list: Sequence[dict[str, Any]]) -> list[Job]:

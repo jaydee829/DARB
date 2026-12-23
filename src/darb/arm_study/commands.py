@@ -205,7 +205,8 @@ def cmd_analyze(study: Study, tasks: Sequence[str]) -> None:
         if agg:
             study.table(pd.DataFrame(agg), "aggregate")
             if comparisons:
-                pooled = [row for c in comparisons for row in pooled_rows(task_curves, c, DEFAULT_ARM)]
+                left_out = [t for t in study.tasks if t not in task_curves]
+                pooled = [row for c in comparisons for row in pooled_rows(task_curves, c, DEFAULT_ARM, left_out)]
                 study.table(pd.DataFrame(pooled), "pairwise_aggregate")
                 pooled_written = True
         else:

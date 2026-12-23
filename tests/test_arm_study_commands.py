@@ -150,7 +150,7 @@ BASELINE_FILES = {
 }
 
 
-def _online_study(tmp_path) -> Study:
+def _online_study(tmp_path, tasks: dict[str, Any] | None = None) -> Study:
     """Four arms, two of them online, three seeds; every default run rises by 10, so 10 is the normalization scale."""
     arms = {
         "default": None,
@@ -162,7 +162,10 @@ def _online_study(tmp_path) -> Study:
         {"arm": "online", "reference": "analytic", "equivalence_margin": 0.15},
         {"arm": "online_averaged", "reference": "online", "stability": True},
     ]
-    study = load_study(write_cfg(tmp_path, arms=arms, comparisons=comparisons))
+    over: dict[str, Any] = {"arms": arms, "comparisons": comparisons}
+    if tasks:
+        over["tasks"] = tasks
+    study = load_study(write_cfg(tmp_path, **over))
     for task in study.tasks:
         fill(study, task, range(3), {"default": 10.0, "analytic": 12.0, "online": 12.0, "online_averaged": 11.0})
         raw = study.analytic_weights(task)
@@ -258,3 +261,50 @@ def test_analyze_without_online_arms_writes_same_files_as_before(tmp_path, monke
     monkeypatch.setattr(commands, "_tracker_figures", lambda *a, **k: None)
     cmd_analyze(study, study.tasks)
     assert _written(study) == BASELINE_FILES
+
+
+ANT = "Ant-v5"
+
+
+def _three_task_study(tmp_path) -> Study:
+    tasks = {
+        HOPPER: {"total_timesteps": 16384},
+        WALKER: {"total_timesteps": 32768},
+        ANT: {"total_timesteps": 16384},
+    }
+    return _online_study(tmp_path, tasks)
+
+
+def _verdict(study: Study) -> pd.Series:
+    pooled = pd.read_csv(study.results / "pairwise_aggregate.csv", keep_default_na=False).set_index(["arm", "measure"])
+    return pooled.loc[("online", "norm_auc")]
+
+
+def test_analyze_full_pool_gives_a_verdict(tmp_path, monkeypatch):
+    study = _three_task_study(tmp_path)
+    monkeypatch.setattr(commands, "_tracker_figures", lambda *a, **k: None)
+    cmd_analyze(study, study.tasks)
+    row = _verdict(study)
+    assert row.equivalent in ("True", "False") and row.unanalyzed_tasks == "" and row.excluded_tasks == ""
+
+
+def test_analyze_with_tasks_flag_leaves_no_verdict_and_names_the_rest(tmp_path, monkeypatch):
+    study = _three_task_study(tmp_path)
+    monkeypatch.setattr(commands, "_tracker_figures", lambda *a, **k: None)
+    cmd_analyze(study, [HOPPER, WALKER])
+    row = _verdict(study)
+    assert row.equivalent == "" and row.unanalyzed_tasks == ANT and row.n_tasks == 2
+    assert row.diff_low_90 != "" and row.diff_high_90 != ""
+
+
+def test_analyze_with_a_task_without_scale_leaves_no_verdict_and_names_it(tmp_path, monkeypatch):
+    study = _three_task_study(tmp_path)
+    fill(study, ANT, range(3), dict.fromkeys(study.cfg["arms"], -1.0))
+    raw = study.analytic_weights(ANT)
+    for seed in range(3):
+        fake_online_outputs(study, ANT, "online", seed, [raw["forward"], 2 * raw["ctrl"]], 0.4)
+        fake_online_outputs(study, ANT, "online_averaged", seed, [raw["forward"], raw["ctrl"]], 0.7)
+    monkeypatch.setattr(commands, "_tracker_figures", lambda *a, **k: None)
+    cmd_analyze(study, study.tasks)
+    row = _verdict(study)
+    assert row.equivalent == "" and row.excluded_tasks == ANT and row.unanalyzed_tasks == ""

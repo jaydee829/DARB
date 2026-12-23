@@ -265,7 +265,7 @@ This file documents key architectural decisions, their context, and trade-offs.
 ### ADR-021: Online DARB rule, arms and comparison (2026-12-22)
 **Context:**
 - Spec 4 replaces the analytic max gradients and ranges with quantities observed during training. Success means matching analytic DARB, not beating the default weights (author).
-- Consecutive changes looked worse than action-driven ones on `k_c` (ADR-013, ADR-018), but on applied weights they land closer to the analytic ratios in every row of the replay (`studies/stage2_online/results/weight_replay.csv`).
+- Consecutive changes looked worse than action-driven ones on `k_c` (ADR-013, ADR-018), but for the running maximum, the statistic used, applied weights land closer to the analytic ratios in every row of the replay (`studies/stage2_online/results/weight_replay.csv`). This is not true of every statistic: Ant's contact cost disagrees for p99 under all five schedules and for the decayed max with 20k averaging.
 
 **Decision:**
 - Signal: consecutive change, sparse-event steps excluded; running max and observed ranges over the whole run, never reset. One update per rollout. `K` follows ADR-014's rule with observed ranges; `k_p` = 1 (author).

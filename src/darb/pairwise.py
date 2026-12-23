@@ -170,15 +170,28 @@ def pairwise_rows(task: str, data: TaskCurves, comparison: Comparison, default_a
     return rows
 
 
-def pooled_rows(tasks: Mapping[str, TaskCurves], comparison: Comparison, default_arm: str) -> list[dict]:
+def pooled_rows(
+    tasks: Mapping[str, TaskCurves],
+    comparison: Comparison,
+    default_arm: str,
+    unanalyzed: Sequence[str] = (),
+) -> list[dict]:
     """Cross-task pooled IQM differences (arm minus reference), with 95% and 90% intervals from the same resamples.
 
     ``equivalent`` (on the ``norm_auc`` row, when a margin is set) says the 90% interval of the pooled normalized-AUC
     difference lies strictly inside the margin, the two one-sided test at the 5% level. True means the arms are
     shown to be practically equal; False means only "not shown", not "different".
 
-    Tasks with no normalization scale are left out of every measure and listed in ``excluded_tasks``.
+    The test is pre-registered over every configured task, so ``equivalent`` is None unless all of them were pooled:
+    tasks with no normalization scale are left out of every measure and listed in ``excluded_tasks``, and configured
+    tasks the caller did not analyze (``unanalyzed``) are listed in ``unanalyzed_tasks``. The intervals stay filled.
     ``explained_variance`` pools the same tasks as the other measures.
+
+    Args:
+        tasks: Curves of the analyzed tasks.
+        comparison: The comparison to pool.
+        default_arm: Arm that supplies thresholds and normalization scales.
+        unanalyzed: Configured tasks missing from ``tasks`` because the caller left them out.
 
     Raises:
         ValueError: If no task has a normalization scale, or, with ``stability``, if either arm lacks explained
@@ -218,13 +231,15 @@ def pooled_rows(tasks: Mapping[str, TaskCurves], comparison: Comparison, default
             if t in scores["norm_auc"]
         }
     margin = comparison.equivalence_margin
+    complete = not excluded and not unanalyzed
     rows = []
     for measure, by_task in scores.items():
         ref = {t: v[0] for t, v in by_task.items()}
         arm = {t: v[1] for t, v in by_task.items()}
         diff, lo, hi = paired_stratified_bootstrap_iqm_diff(ref, arm, ci=CI)
         _, lo90, hi90 = paired_stratified_bootstrap_iqm_diff(ref, arm, ci=EQUIVALENCE_CI)
-        equivalent = bool(-margin < lo90 and hi90 < margin) if margin is not None and measure == "norm_auc" else None
+        tested = margin is not None and measure == "norm_auc" and complete
+        equivalent = bool(-margin < lo90 and hi90 < margin) if tested else None
         rows.append(
             {
                 "arm": comparison.arm,
@@ -239,6 +254,7 @@ def pooled_rows(tasks: Mapping[str, TaskCurves], comparison: Comparison, default
                 "equivalent": equivalent,
                 "n_tasks": len(by_task),
                 "excluded_tasks": ";".join(sorted(excluded)),
+                "unanalyzed_tasks": ";".join(sorted(unanalyzed)),
             }
         )
     return rows

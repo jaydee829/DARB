@@ -166,3 +166,37 @@ def test_only_the_prefix_directory_is_ever_cleared(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="refusing"):
         check_prefix.clear_prefix_dir(other)
     assert other.exists()
+
+
+def test_clear_prefix_dir_removes_the_directory_and_tolerates_a_missing_one(tmp_path, monkeypatch):
+    prefix = tmp_path / "prefix"
+    (prefix / "runs").mkdir(parents=True)
+    (prefix / "runs" / "x.txt").write_text("stale")
+    monkeypatch.setattr(check_prefix, "PREFIX_DIR", prefix)
+    check_prefix.clear_prefix_dir(prefix)
+    assert not prefix.exists()
+    check_prefix.clear_prefix_dir(prefix)
+
+
+def test_clear_prefix_dir_raises_when_deletion_fails(tmp_path, monkeypatch):
+    prefix = tmp_path / "prefix"
+    prefix.mkdir()
+    monkeypatch.setattr(check_prefix, "PREFIX_DIR", prefix)
+
+    def fail(path, *args, ignore_errors=False, **kwargs):
+        # Like the real function, a failure is swallowed only when the caller asks for that.
+        if not ignore_errors:
+            raise PermissionError("locked")
+
+    monkeypatch.setattr(check_prefix.shutil, "rmtree", fail)
+    with pytest.raises(PermissionError):
+        check_prefix.clear_prefix_dir(prefix)
+
+
+def test_clear_prefix_dir_refuses_other_paths(tmp_path, monkeypatch):
+    monkeypatch.setattr(check_prefix, "PREFIX_DIR", tmp_path / "prefix")
+    other = tmp_path / "other"
+    other.mkdir()
+    with pytest.raises(ValueError, match="refusing"):
+        check_prefix.clear_prefix_dir(other)
+    assert other.exists()

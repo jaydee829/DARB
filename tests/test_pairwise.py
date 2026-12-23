@@ -184,3 +184,35 @@ def test_stability_pool_leaves_out_no_scale_tasks_for_every_measure():
     no_ev_b = {"A": tasks["A"], "B": _task({"d": flat, "a": flat - 1}, {"d": np.zeros(6)})}
     with pytest.raises(ValueError, match="task 'B'"):
         pw.pooled_rows(no_ev_b, pw.Comparison("a", "d", stability=True), "d")
+
+
+def _pool_tasks(*, no_scale_b: bool = False) -> dict[str, pw.TaskCurves]:
+    flat = np.tile([5.0, 4.0, 3.0], (6, 1))
+    b = _task({"d": flat, "a": flat - 1}) if no_scale_b else _task({"d": _curves(6, 2), "a": _curves(6, 3)})
+    return {"A": _task({"d": _curves(8, 0), "a": _curves(8, 1)}), "B": b}
+
+
+def _norm_auc(rows: list[dict]) -> dict:
+    return _rows_by_measure(rows)["norm_auc"]
+
+
+def test_full_pool_gives_a_verdict_and_no_unanalyzed_tasks():
+    cmp = pw.Comparison("a", "d", equivalence_margin=0.15)
+    rows = pw.pooled_rows(_pool_tasks(), cmp, "d")
+    assert _norm_auc(rows)["equivalent"] in (True, False)
+    assert all(r["excluded_tasks"] == "" and r["unanalyzed_tasks"] == "" for r in rows)
+
+
+def test_pool_missing_a_configured_task_has_no_verdict_and_names_it():
+    cmp = pw.Comparison("a", "d", equivalence_margin=0.15)
+    rows = pw.pooled_rows(_pool_tasks(), cmp, "d", unanalyzed=["C"])
+    row = _norm_auc(rows)
+    assert row["equivalent"] is None and row["unanalyzed_tasks"] == "C"
+    assert not np.isnan(row["diff_low_90"]) and not np.isnan(row["diff_high_90"])
+    assert all(r["equivalent"] is None for r in rows)
+
+
+def test_pool_with_an_excluded_task_has_no_verdict_and_names_it():
+    cmp = pw.Comparison("a", "d", equivalence_margin=0.15)
+    row = _norm_auc(pw.pooled_rows(_pool_tasks(no_scale_b=True), cmp, "d"))
+    assert row["equivalent"] is None and row["excluded_tasks"] == "B" and row["unanalyzed_tasks"] == ""
