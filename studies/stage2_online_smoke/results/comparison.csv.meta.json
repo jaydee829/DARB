@@ -4,9 +4,9 @@
   "file": "comparison.csv",
   "file_sha256": "1cc4eee61b12a4c905ded279d71f87ceb9aae2f4de97e74f065e8b3080e6339a",
   "git_dirty": false,
-  "git_sha": "6df82d6a32ce1779e8dcf8f6e2b009dd47bd4418",
+  "git_sha": "62c62a40b64fb4538699706d8bfcad664b00698d",
   "python": "3.12.16",
-  "timestamp_utc": "2026-12-22T23:43:47+00:00",
+  "timestamp_utc": "2026-12-23T00:05:34+00:00",
   "versions": {
     "gymnasium": "1.4.0",
     "highway-env": "1.12.2",
