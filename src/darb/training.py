@@ -105,6 +105,34 @@ def resolve_ppo_kwargs(ppo_kwargs: Mapping[str, Any]) -> dict[str, Any]:
     return out
 
 
+def build_model(
+    env_id: str,
+    weights: Mapping[str, float] | None,
+    seed: int,
+    n_envs: int,
+    env_kwargs: Mapping[str, Any],
+    ppo_kwargs: Mapping[str, Any],
+) -> PPO:
+    """Builds the PPO model and its ``VecNormalize``-wrapped training env, as ``train_ppo`` trains them.
+
+    Args:
+        env_id: Gymnasium env id.
+        weights: Dense-component weights for the training reward; the env default when None.
+        seed: Seeds SB3 (python, numpy, torch, action spaces) and the env resets.
+        n_envs: Number of environments in the ``DummyVecEnv``.
+        env_kwargs: Passed to ``gym.make``.
+        ppo_kwargs: ``PPO`` keyword arguments, see ``train_ppo``.
+
+    Returns:
+        The untrained model; ``get_vec_normalize_env()`` gives its env.
+    """
+    w = dict(weights) if weights is not None else None
+    venv = DummyVecEnv([lambda: make_env(env_id, w, **env_kwargs) for _ in range(n_envs)])
+    # Reward normalization discounts with the same gamma as the learner, else its return scale is off.
+    venv = VecNormalize(venv, norm_obs=True, norm_reward=True, gamma=ppo_kwargs.get("gamma", 0.99))
+    return PPO("MlpPolicy", venv, seed=seed, device="cpu", verbose=0, **resolve_ppo_kwargs(ppo_kwargs))
+
+
 def train_ppo(
     env_id: str,
     weights: Mapping[str, float] | None,
@@ -143,10 +171,9 @@ def train_ppo(
     env_kwargs = dict(env_kwargs or {})
     ppo_kwargs = dict(ppo_kwargs or {})
     w = dict(weights) if weights is not None else None
-    venv = DummyVecEnv([lambda: make_env(env_id, w, **env_kwargs) for _ in range(n_envs)])
-    # Reward normalization discounts with the same gamma as the learner, else its return scale is off.
-    venv = VecNormalize(venv, norm_obs=True, norm_reward=True, gamma=ppo_kwargs.get("gamma", 0.99))
-    model = PPO("MlpPolicy", venv, seed=seed, device="cpu", verbose=0, **resolve_ppo_kwargs(ppo_kwargs))
+    model = build_model(env_id, w, seed, n_envs, env_kwargs, ppo_kwargs)
+    venv = model.get_vec_normalize_env()
+    assert venv is not None
     if sb3_logger is not None:
         model.set_logger(sb3_logger)
     start = time.perf_counter()

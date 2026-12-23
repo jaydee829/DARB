@@ -23,7 +23,9 @@ They are reported per metric and per task, with no correction for multiple compa
     the same as default's.
 - The passive tracker shows that consecutive-step changes, which are what an online DARB can observe, overstate
   the controllability gain error by 2 to 3 times relative to action-driven changes. This is the gap spec 4
-  inherits.
+  inherits. **Added 2026-12-22:** in terms of the weights actually applied, the picture reverses. Consecutive
+  changes with observed ranges give component weight ratios within about 25% of the analytic ones, and
+  action-driven changes do not (see [the weight view](#weight-view-added-2026-12-22)).
 
 ## Setup
 
@@ -169,6 +171,39 @@ The tracker figures use the default arm, with sparse-event steps excluded (the s
 - **Tightness of the bounds (HalfCheetah).** Tracked maxima reach about 0.2 to 0.55 of the analytic bound for
   forward progress, and up to 0.96 for control cost. The forward bound is loose and the control bound nearly
   tight, consistent with the spec-1 tightness check.
+
+### Weight view (added 2026-12-22)
+
+This note qualifies the spec-4 gap above. The $k_c$ finding stands, and no pre-registered result changes. But
+$k_c$ is not what the agent is trained on. The weight applied to raw component $i$ is $K k_{c,i} / r_i$, with
+$r_i$ the component's range, so an online rule that observes its own ranges changes both factors.
+
+With two dense components the ranges cancel. Since $k_{c,1} = w_2 / (w_1 + w_2)$ and $w_i = \max|\dot f_i| / r_i$
+(per step), the ratio of applied weights is
+
+$$\frac{k_{c,2} / r_2}{k_{c,1} / r_1} = \frac{w_1 / r_2}{w_2 / r_1} = \frac{\max|\dot f_1|}{\max|\dot f_2|}.$$
+
+A gain error that comes only from the observed range therefore does not reach the weight ratio on Hopper, Walker2d
+and HalfCheetah. It still scales both weights together through $K$. On Ant, with three components, the ranges do
+not cancel exactly.
+
+The table replays the rule on the default arm's logs: running maximum, observed ranges, one update per rollout,
+median over all 15 or 20 seeds. Each entry is a final weight divided by the forward weight; the percentage is
+relative to the analytic ratio.
+
+| Task | Component | Analytic | Consecutive change | Action-driven change |
+|---|---|---|---|---|
+| Hopper | Control cost | 0.192 | 0.215 (+12%) | 0.063 (−67%) |
+| Walker2d | Control cost | 0.303 | 0.298 (−2%) | 0.109 (−64%) |
+| HalfCheetah | Control cost | 0.862 | 0.681 (−21%) | 0.218 (−75%) |
+| Ant | Control cost | 1.140 | 0.943 (−17%) | 0.733 (−36%) |
+| Ant | Contact cost | 0.298 | 0.231 (−22%) | 0.216 (−27%) |
+
+- Consecutive change, the signal available without a model, lands closer to the analytic weights on every row.
+- These logs come from policies trained with the default weights. An online arm changes its own data, so the replay
+  suggests where its weights will go; it does not show how well it learns. Spec 4 tests that.
+- Source: `studies/stage2_online/results/weight_replay.csv`, whose sidecar defines each column. It also covers the
+  99th percentile, the decayed maximum, averaging and freezing.
 
 ## Notes and limits
 

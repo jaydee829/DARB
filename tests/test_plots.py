@@ -8,7 +8,14 @@ import numpy as np
 import pytest
 
 from darb.analysis import iqm
-from darb.plots import KINDS, plot_df_vs_bound, plot_kc_error, plot_learning_curves, tracker_curves
+from darb.plots import (
+    KINDS,
+    plot_df_vs_bound,
+    plot_kc_error,
+    plot_learning_curves,
+    plot_weight_trajectories,
+    tracker_curves,
+)
 from darb.tracker_log import STATS, TrackerLog, save_log, summarize
 
 RANGES = {"a": 4.0, "b": 5.0}
@@ -110,3 +117,28 @@ def test_kc_error_rows_are_range_bases(curves):
     want = iqm(curves["tracker/action/all/max/kc_analytic/a"][:, -1]) - 0.4
     np.testing.assert_allclose(np.asarray(data[0].get_ydata())[-1], want)
     assert legend_labels(fig)[:2] == ["A", "B"]
+
+
+def test_weight_trajectories_figure():
+    steps = np.array([0, 100, 200, 300])
+    online = np.ones((5, 4, 2)) * np.array([1.0, 0.2])
+    online[:, 2:, 1] = 0.8
+    refs = {"analytic": {"forward": 0.9, "ctrl": 0.3}, "default": {"forward": 1.0, "ctrl": 0.001}}
+    arms = {"online": online, "online_averaged": online * 0.5}
+    fig = plot_weight_trajectories(steps, arms, ["forward", "ctrl"], refs, "Hopper-v5")
+    assert [ax.get_title() for ax in fig.axes] == ["Forward Progress", "Control Cost"]
+    assert len({ax.get_ylim() for ax in fig.axes}) == 1 and len({ax.get_xlim() for ax in fig.axes}) == 1
+    assert all(ax.get_xlim()[0] == 0 and ax.get_xlabel() == "Environment Steps" for ax in fig.axes)
+    assert fig.axes[0].get_ylabel() == "Reward Weight (IQM, 95% Bootstrap CI)"
+    assert "Hopper-v5" in fig.get_suptitle()
+    assert legend_labels(fig) == ["Online DARB", "Online DARB (Averaged)", "Analytic DARB", "Default Weights"]
+
+    ctrl = fig.axes[1].get_lines()
+    by_style = {str(ln.get_linestyle()): np.asarray(ln.get_ydata()) for ln in ctrl if ln.get_linestyle() != "-"}
+    assert set(by_style) == {"--", ":"}
+    np.testing.assert_allclose(by_style["--"], 0.3)
+    np.testing.assert_allclose(by_style[":"], 0.001)
+    curves = [ln for ln in ctrl if ln.get_linestyle() == "-"]
+    # A weight holds until the next update; a straight line between updates would show values never applied.
+    assert len(curves) == 2 and all(ln.get_drawstyle() == "steps-post" for ln in curves)
+    np.testing.assert_allclose(np.asarray(curves[0].get_ydata()), [0.2, 0.2, 0.8, 0.8])

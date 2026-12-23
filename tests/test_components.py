@@ -95,3 +95,20 @@ def test_nan_reward_fails_reconstruction_check():
     env.reset()
     with pytest.raises(ComponentMismatchError):
         env.step(env.action_space.sample())
+
+
+def test_set_weights_changes_reward_and_rejects_sparse():
+    env = ReweightWrapper(ComponentRewardWrapper(gym.make("Hopper-v5", healthy_reward=3.0)), {})
+    env.reset(seed=0)
+    env.set_weights({"forward": 2.0, "ctrl": 5.0})
+    _, r, *_, info = env.step(env.action_space.sample())
+    f = info["darb_components"]
+    assert r == pytest.approx(2.0 * f["forward"] + 5.0 * f["ctrl"] + 3.0 * f["survive"])
+    # A name left out goes back to the env default (forward 1.0), not to its previous weight.
+    env.set_weights({"ctrl": 5.0})
+    _, r, *_, info = env.step(env.action_space.sample())
+    f = info["darb_components"]
+    assert r == pytest.approx(f["forward"] + 5.0 * f["ctrl"] + 3.0 * f["survive"])
+    for bad in ("survive", "nope"):
+        with pytest.raises(KeyError, match=bad):
+            env.set_weights({bad: 2.0})

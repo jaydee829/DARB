@@ -1,0 +1,20 @@
+{
+  "config_path": "/home/jaydee829/DARB/studies/stage2_online/config.yaml",
+  "config_sha256": "4b27c8e690e6048dd57576276c21f2897ae1eb7863a6710207f4d68142652791",
+  "file": "weight_replay.csv",
+  "file_sha256": "390764f78ca34250f19a90610b0678508ae1e3f75d63d6a14a10b037dc7d44a5",
+  "git_dirty": false,
+  "git_sha": "2fe7d2d611260a6d360cb4c1b04a66b432db2679",
+  "notes": "Each row replays one weight rule on the stored tracker logs of the default arm (the runs made with the environment's own weights), without training, and gives the weights the rule would have set. The rule recomputes the weights after every rollout from the whole log so far: the largest per-step change of each dense component divided by its observed range, converted to weights as in online DARB with equal priorities. Columns: task: the environment. change_kind: how a per-step change is measured; consecutive is the change of the component between two consecutive steps of an episode (the step after a reset is skipped), action is the difference between the component and its value for a zero action at the same step. statistic: how the changes are summarized into one number per component; max is the largest change, p99 its 99th percentile, decayed_max the largest change with older changes discounted by a half-life of 100000 steps. Steps on which any sparse term changes are excluded from the change statistic but still count toward the observed range. schedule: how the weights follow the targets of the rule above; naive uses each target as it is; average_20k moves the applied weights a fraction of the way to each target, with a half-life of 20,000 steps; running_mean is the cumulative mean of the even starting weights and every target so far; freeze_100k and freeze_400k follow naive until that step and then keep the first weights set at or after it. The first rollout stands in for the warm-up: the even starting weights of average_20k and running_mean come from its ranges. component: the dense reward component. n_seeds: the number of seeds replayed; every other column is the median over those seeds. final_weight: the applied weight of the component after the last update. final_ratio: that weight divided by the first dense component's weight; empty for the first component, whose ratio to itself is always 1. largest_jump_after_40960: over updates after step 40,960, the largest change between consecutive updates of the ratio to the first dense component, as exp(max |difference of log ratio|) - 1; empty for the first component, and a missing value for any other component is an error. settle_step: the step of the first update after the last one whose ratio differs by more than a factor of 1.1 (either way) from the naive rule's final ratio for the same change kind and statistic; 0 if never outside; a seed outside at the end has not settled and counts as infinitely late in the median over seeds, which is NaN when that median is infinite; empty for the first component. n_settled: the number of seeds that settled; empty for the first component.",
+  "python": "3.12.16",
+  "timestamp_utc": "2026-12-22T22:05:36+00:00",
+  "versions": {
+    "gymnasium": "1.4.0",
+    "highway-env": "1.12.2",
+    "mujoco": "4.1.0",
+    "numpy": "2.5.5",
+    "pandas": "3.1.2",
+    "stable-baselines3": "2.9.2",
+    "torch": "2.15.0+cpu"
+  }
+}

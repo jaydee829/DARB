@@ -5,7 +5,7 @@ plain-language labels, step axes from 0 (tracker figures from the tick at or bel
 figures, faint dashed grey grids.
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 
 import numpy as np
@@ -30,7 +30,16 @@ COMPONENT_LABELS = {
     "high_speed": "High Speed",
     "collision": "Collision",
 }
-ARM_LABELS = {"default": "Default Weights", "analytic": "Analytic DARB"}
+ARM_LABELS = {
+    "default": "Default Weights",
+    "analytic": "Analytic DARB",
+    "online": "Online DARB",
+    "online_averaged": "Online DARB (Averaged)",
+}
+# One color per arm in every figure. Purple rather than the cycle's red for the fourth, which is hard to tell from
+# green with red-green color blindness.
+ARM_COLORS = {"default": "C0", "analytic": "C1", "online": "C2", "online_averaged": "C4"}
+REFERENCE_STYLES: dict[str, LineStyleType] = {"analytic": "--", "default": ":"}
 STAT_LABELS = {"max": "Max", "p99": "99th Percentile", "p95": "95th Percentile", "decayed_max": "Decayed Max"}
 KIND_LABELS = {"action": "Action-Driven", "consecutive": "Consecutive"}
 VARIANT_LABELS = {"all": "All Steps", "exclude_sparse_events": "Sparse-Event Steps Excluded"}
@@ -77,6 +86,14 @@ def _legend_below(fig: Figure, handles: list[Line2D]) -> None:
     fig.legend(handles=handles, loc="outside lower center", ncols=min(len(handles), 4), frameon=False)
 
 
+def _arm_colors(arms: Iterable[str]) -> dict[str, str]:
+    """Fixed colors when every arm has one, else the color cycle in order, so no two arms share a color."""
+    arms = list(arms)
+    if set(arms) <= set(ARM_COLORS):
+        return {arm: ARM_COLORS[arm] for arm in arms}
+    return {arm: f"C{i}" for i, arm in enumerate(arms)}
+
+
 def _iqm_over_runs(x: np.ndarray) -> np.ndarray:
     """IQM across runs (axis 0) per point, ignoring NaN runs; NaN where no run is finite."""
     out = np.full(x.shape[1], np.nan)
@@ -98,13 +115,55 @@ def plot_learning_curves(steps: np.ndarray, curves_by_arm: Mapping[str, np.ndarr
     """
     fig = Figure(figsize=(6, 4), layout="constrained")
     ax = fig.subplots()
+    colors = _arm_colors(curves_by_arm)
     for arm, curves in curves_by_arm.items():
         mid, lo, hi = curve_band(curves)
-        (line,) = ax.plot(steps, mid, label=label(arm, ARM_LABELS))
-        ax.fill_between(steps, lo, hi, alpha=0.2, color=line.get_color(), linewidth=0)
+        ax.plot(steps, mid, color=colors[arm], label=label(arm, ARM_LABELS))
+        ax.fill_between(steps, lo, hi, alpha=0.2, color=colors[arm], linewidth=0)
     ax.set(title=title, xlabel=STEPS_LABEL, ylabel=f"Evaluation Return (IQM, {CI:.0%} Bootstrap CI)")
     _style(ax)
     ax.legend(frameon=False)
+    return fig
+
+
+def plot_weight_trajectories(
+    steps: np.ndarray,
+    applied_by_arm: Mapping[str, np.ndarray],
+    names: Sequence[str],
+    references: Mapping[str, Mapping[str, float]],
+    title: str,
+) -> Figure:
+    """Reward weights set during training, one panel per dense component, with fixed-weight arms as reference lines.
+
+    Weights are drawn as steps because each one holds until the next update.
+
+    Args:
+        steps: Training steps at which weights were set, shape ``(P,)``. Bands resample every point at once, so thin
+            long schedules first (``darb.weight_analysis.load_applied_weights``).
+        applied_by_arm: Online arm name to weights of shape ``(n_seeds, P, n)``.
+        names: Dense component names, in the order of the last axis.
+        references: Fixed-weight arm (``analytic`` or ``default``) to its weight per component.
+        title: The task.
+    """
+    fig = Figure(figsize=(max(4.5 * len(names), 8), 4.2), layout="constrained")
+    axes = np.atleast_1d(fig.subplots(1, len(names), sharex=True, sharey=True))
+    colors = _arm_colors([*applied_by_arm, *references])
+    for i, (ax, name) in enumerate(zip(axes, names, strict=True)):
+        for arm, applied in applied_by_arm.items():
+            mid, lo, hi = curve_band(applied[..., i])
+            ax.plot(steps, mid, color=colors[arm], drawstyle="steps-post")
+            ax.fill_between(steps, lo, hi, step="post", alpha=0.2, color=colors[arm], linewidth=0)
+        for arm, weights in references.items():
+            ax.axhline(weights[name], color=colors[arm], linestyle=REFERENCE_STYLES[arm])
+        ax.set(title=label(name, COMPONENT_LABELS), xlabel=STEPS_LABEL)
+        _style(ax)
+    axes[0].set_ylabel(f"Reward Weight (IQM, {CI:.0%} Bootstrap CI)")
+    fig.suptitle(f"{title}: Reward Weights During Training")
+    handles = [Line2D([], [], color=colors[a], label=label(a, ARM_LABELS)) for a in applied_by_arm]
+    handles += [
+        Line2D([], [], color=colors[a], linestyle=REFERENCE_STYLES[a], label=label(a, ARM_LABELS)) for a in references
+    ]
+    _legend_below(fig, handles)
     return fig
 
 

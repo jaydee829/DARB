@@ -22,6 +22,7 @@ from darb.tracking import write_or_warn
 from darb.training import component_env, make_env
 
 SUMMARY_TIMING = "summary_timing.csv"
+VALUE_DIAGNOSTICS = "value_diagnostics.csv"
 
 
 def _layout(model: Any) -> tuple[int, ...]:
@@ -315,3 +316,49 @@ class LearningCurveEval(BaseCallback):
         if self._env is not None:
             self._env.close()
             self._env = None
+
+
+class ValueDiagnostics(BaseCallback):
+    """Records the value function's explained variance after every PPO update.
+
+    SB3 logs ``train/explained_variance`` at the end of ``train()`` and clears its logger only when it dumps, which
+    comes after the next rollout, so the value is still there at the next rollout's start and at training end.
+    Nothing here draws from an RNG or touches the model, so training is unchanged.
+    """
+
+    def __init__(self, out_csv: Path) -> None:
+        """Configures the recorder.
+
+        Args:
+            out_csv: CSV with columns ``update, step, explained_variance``; ``update`` is 1-based and ``step`` is
+                ``num_timesteps`` after the update's rollout.
+        """
+        super().__init__()
+        self.out_csv = Path(out_csv)
+        self._rows: list[tuple[int, int, float]] = []
+        self._started = False
+
+    def _record(self) -> None:
+        value = self.model.logger.name_to_value["train/explained_variance"]
+        self._rows.append((len(self._rows) + 1, self.num_timesteps, float(value)))
+
+    def _on_training_start(self) -> None:
+        self._rows = []
+        self._started = False
+
+    def _on_rollout_start(self) -> None:
+        # No update has run before the first rollout.
+        if self._started:
+            self._record()
+        self._started = True
+
+    def _on_step(self) -> bool:
+        return True
+
+    def _on_training_end(self) -> None:
+        self._record()
+        self.out_csv.parent.mkdir(parents=True, exist_ok=True)
+        with open(self.out_csv, "w", newline="") as fh:
+            writer = csv.writer(fh)
+            writer.writerow(["update", "step", "explained_variance"])
+            writer.writerows(self._rows)

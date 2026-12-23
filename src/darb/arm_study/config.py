@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+import math
+from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +13,8 @@ import yaml
 from matplotlib.figure import Figure
 
 from darb.experiment import rollout_size
+from darb.online import OnlineConfig
+from darb.pairwise import Comparison
 from darb.provenance import REPO_ROOT, write_meta, write_table
 from darb.tracker_log import VARIANTS
 from darb.training import RUN_INFO
@@ -31,6 +34,7 @@ SETTINGS_KEYS = (
     "env_kwargs",
     "tracker",
     "evaluation",
+    "online",
 )
 _SINGLE_TASK_KEYS = ("env_id", "total_timesteps", "env_kwargs")
 
@@ -49,6 +53,7 @@ class Study:
     results: Path
     analytic_csv: Path
     mlflow_root: Path | None
+    reused: Study | None = None
 
     @property
     def tasks(self) -> list[str]:
@@ -95,21 +100,54 @@ class Study:
         value = self.cfg["tasks"][task].get("timing_timesteps", self.cfg.get("timing_timesteps"))
         return int(value) if value is not None else self.budget(task)
 
+    def is_online(self, arm: str) -> bool:
+        """Whether ``arm`` sets its weights online: a mapping whose only key is ``online``."""
+        return _is_online_spec(self.cfg["arms"][arm])
+
+    def online_settings(self, arm: str) -> dict[str, Any] | None:
+        """Every ``OnlineConfig`` field of an online ``arm`` with defaults filled in, or None for other arms."""
+        if not self.is_online(arm):
+            return None
+        return asdict(OnlineConfig(**(self.cfg["arms"][arm]["online"] or {})))
+
+    @property
+    def reused_arms(self) -> list[str]:
+        """Arms whose runs are read from another study and never trained here."""
+        return [str(a) for a in (self.cfg.get("reuse_runs") or {}).get("arms", [])]
+
+    @property
+    def comparisons(self) -> list[Comparison]:
+        """The configured pairwise comparisons, in config order."""
+        return [Comparison(**c) for c in self.cfg.get("comparisons") or []]
+
+    def runs_root(self, arm: str) -> Path:
+        """Directory holding ``<task>/<arm>/seed<n>``: this study's, or the reused study's for a reused arm."""
+        if arm in self.reused_arms:
+            assert self.reused is not None
+            return self.reused.data / "runs"
+        return self.data / "runs"
+
     def run_dir(self, task: str, arm: str, seed: int) -> Path:
-        return self.data / "runs" / task / arm / f"seed{seed}"
+        return self.runs_root(arm) / task / arm / f"seed{seed}"
 
     def arm_weights(self, task: str, arm: str) -> dict[str, float] | None:
         """Training weights of ``arm``: None (env default), an inline mapping, or the analytic raw weights."""
         spec = self.cfg["arms"][arm]
         if spec is None:
             return None
+        if _is_online_spec(spec):
+            return {}
         if spec == ANALYTIC_WEIGHTS:
-            df = pd.read_csv(self.analytic_csv)
-            rows = df[df.task == task]
-            if rows.empty:
-                raise ValueError(f"no {task} rows in {self.analytic_csv}")
-            return {str(c): float(w) for c, w in zip(rows.component, rows.raw_weight, strict=True)}
+            return self.analytic_weights(task)
         return {str(c): float(w) for c, w in dict(spec).items()}
+
+    def analytic_weights(self, task: str) -> dict[str, float]:
+        """The spec-1 analytic DARB weight of each dense component of ``task``."""
+        df = pd.read_csv(self.analytic_csv)
+        rows = df[df.task == task]
+        if rows.empty:
+            raise ValueError(f"no {task} rows in {self.analytic_csv}")
+        return {str(c): float(w) for c, w in zip(rows.component, rows.raw_weight, strict=True)}
 
     def job_kwargs(self, task: str, arm: str, seed: int) -> dict[str, Any]:
         """``run_job`` arguments for one (task, arm, seed); the tracker and eval reuse the training env kwargs."""
@@ -133,18 +171,53 @@ class Study:
             "env_kwargs": dict(cfg["tasks"][task].get("env_kwargs") or {}),
             "tracker": tracker,
             "evaluation": evaluation,
+            "online": self.online_settings(arm),
             "config_path": str(self.config_path),
             "mlflow_root": str(self.mlflow_root) if self.mlflow_root is not None else None,
         }
 
-    def table(self, df: pd.DataFrame, name: str) -> None:
-        write_table(df, self.results / f"{name}.csv", self.config_path)
+    def table(self, df: pd.DataFrame, name: str, notes: str | None = None) -> None:
+        write_table(df, self.results / f"{name}.csv", self.config_path, notes=notes)
 
     def figure(self, fig: Figure, name: str) -> None:
         out = self.results / f"{name}.png"
         out.parent.mkdir(parents=True, exist_ok=True)
         fig.savefig(out, dpi=120, bbox_inches="tight", metadata={"Software": None})
         write_meta(out, self.config_path)
+
+
+def _is_online_spec(spec: Any) -> bool:
+    return isinstance(spec, dict) and list(spec) == ["online"]
+
+
+def _validate_comparisons(cfg: dict[str, Any]) -> None:
+    allowed = {f.name for f in fields(Comparison)}
+    for given in cfg.get("comparisons") or []:
+        unknown = sorted(set(given) - allowed)
+        if unknown:
+            raise ValueError(f"comparisons: unknown settings {unknown} in {given}; allowed are {sorted(allowed)}")
+        missing = [k for k in ("arm", "reference") if k not in given]
+        if missing:
+            raise ValueError(f"comparisons: {given} is missing {missing}")
+        comparison = Comparison(**given)
+        pair = (comparison.arm, comparison.reference)
+        for arm in pair:
+            if arm not in cfg["arms"]:
+                raise ValueError(f"comparisons: {arm!r} is not an arm")
+        # An arm against itself would always be reported as equivalent.
+        if comparison.arm == comparison.reference:
+            raise ValueError(f"comparisons: {comparison.arm!r} is compared with itself")
+        margin = comparison.equivalence_margin
+        # NaN and infinity would make every interval look equivalent or none, and a string would fail late.
+        if margin is not None and (
+            isinstance(margin, bool) or not isinstance(margin, int | float) or not math.isfinite(margin) or margin <= 0
+        ):
+            raise ValueError(
+                f"comparisons: equivalence_margin must be a finite positive number, got {margin!r} in {given}"
+            )
+        # Only online runs save the value diagnostics the stability measures need.
+        if comparison.stability and not all(_is_online_spec(cfg["arms"][arm]) for arm in pair):
+            raise ValueError(f"comparisons: stability needs two online arms, got {pair}")
 
 
 def _validate(cfg: dict[str, Any]) -> None:
@@ -155,6 +228,14 @@ def _validate(cfg: dict[str, Any]) -> None:
         raise ValueError("tasks must map at least one env id to its settings")
     if DEFAULT_ARM not in cfg["arms"]:
         raise ValueError(f"arms must include {DEFAULT_ARM!r}, the comparison baseline")
+    for arm, spec in cfg["arms"].items():
+        if _is_online_spec(spec):
+            given = spec["online"] or {}
+            unknown = sorted(set(given) - {f.name for f in fields(OnlineConfig)})
+            if unknown:
+                raise ValueError(f"arm {arm!r}: unknown online settings {unknown}")
+            OnlineConfig(**given)
+    _validate_comparisons(cfg)
     if cfg["tracker_plot_variant"] not in VARIANTS:
         raise ValueError(f"tracker_plot_variant {cfg['tracker_plot_variant']!r} must be one of {list(VARIANTS)}")
     if cfg["tracker_plot_arm"] not in cfg["arms"]:
@@ -193,6 +274,7 @@ def load_study(config_path: Path) -> Study:
     _validate(cfg)
     base = config_path.parent
     root = cfg.get("mlflow_root")
+    reused = _load_reused(cfg, base)
     return Study(
         cfg=cfg,
         config_path=config_path,
@@ -200,7 +282,34 @@ def load_study(config_path: Path) -> Study:
         results=base / cfg.get("results_dir", "results"),
         analytic_csv=base / cfg["analytic_csv"],
         mlflow_root=base / root if root is not None else None,
+        reused=reused,
     )
+
+
+def _load_reused(cfg: dict[str, Any], base: Path) -> Study | None:
+    """Loads the study named by ``reuse_runs`` and checks that each reused arm is a finished, non-online arm there."""
+    reuse = cfg.get("reuse_runs")
+    # Only an absent or null entry means "reuse nothing"; an empty one is a typo that would silently retrain.
+    if reuse is None:
+        return None
+    if not isinstance(reuse, dict):
+        raise ValueError(f"reuse_runs must be a mapping with `config` and `arms`, got {reuse!r}")  # noqa: TRY004
+    missing = [k for k in ("config", "arms") if not reuse.get(k)]
+    if missing:
+        raise ValueError(f"reuse_runs needs `config` and `arms`; missing {missing}")
+    other_path = (base / reuse["config"]).resolve()
+    # Checked before loading that study, because two studies that reuse each other would load forever.
+    if yaml.safe_load(other_path.read_text()).get("reuse_runs"):
+        raise ValueError(f"reuse_runs: {other_path} itself reuses runs; name the study that trained them")
+    other = load_study(other_path)
+    for arm in reuse["arms"]:
+        if arm not in cfg["arms"]:
+            raise ValueError(f"reuse_runs: arm {arm!r} must also be listed in this study's arms")
+        if arm not in other.cfg["arms"]:
+            raise ValueError(f"reuse_runs: {other.config_path} has no arm {arm!r}")
+        if other.is_online(arm):
+            raise ValueError(f"reuse_runs: arm {arm!r} is an online arm in {other.config_path}; only baselines reuse")
+    return other
 
 
 def _repo_relative(path: Path) -> str:

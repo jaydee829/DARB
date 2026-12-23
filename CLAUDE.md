@@ -32,6 +32,13 @@ Planned stages:
   `uv run python -m darb.arm_study all --config studies/stage2_smoke/config.yaml` (or `train`, `analyze`,
   `timing`, `budget`; `--tasks` and `--seeds` narrow a run).
   MLflow UI: `uv run mlflow ui --backend-store-uri sqlite:///mlflow/mlflow.db`.
+- Online DARB study (`studies/stage2_online/config.yaml`; default and analytic runs reused from stage2_baseline).
+  Run in this order, from the repo root, with `--config studies/stage2_online/config.yaml` on each
+  `uv run python -m darb.arm_study <command>`: `replay`; `uv run python studies/stage2_online/check_prefix.py
+  --schedule studies/stage2_baseline/schedule.yaml` (prefix check; retrains 8 short runs each time, so rerun it after
+  training-code changes); the smoke study (`--config studies/stage2_online_smoke/config.yaml`, `train --schedule studies/stage2_baseline/schedule.yaml`, then
+  `analyze`); whole-branch review; then `train --seeds 0-4`, `5-9`, `10-14` and `15-19 --tasks Walker2d-v5,Ant-v5`, each with `--schedule studies/stage2_baseline/schedule.yaml`;
+  then `analyze` alone. The full runs need the author's go-ahead.
 
 ## Layout
 
@@ -40,6 +47,8 @@ Planned stages:
 - `studies/<name>/`: one config per study, plus a runner unless it is an arm-comparison study (a config of
   `darb.arm_study`, no runner); `results/` (CSVs, figures, `.meta.json` sidecars) is
   committed, `data/` (probes, checkpoints) is gitignored and regenerable.
+  `studies/stage2_online/` holds the online-DARB config and its prefix check; `studies/stage2_online_smoke/` is its
+  four-arm smoke config.
 
 ## Reference material (outside this repo, read-only)
 

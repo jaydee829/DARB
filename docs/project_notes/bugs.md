@@ -44,6 +44,13 @@ This file tracks project bugs, their root causes, solutions, and prevention stra
 - **Solution**: The study's `train` command calls `get_or_create_experiment` in the parent before `run_queue` (`studies/stage2_smoke/run.py`).
 - **Prevention**: Always create the store and experiment before launching job processes; spec 3's runner must do the same.
 
+### 2026-12-22 - Offline schedule recompute off by 1-3 ulp with three dense components
+
+- **Symptom**: `recompute_schedule` differed from the saved schedule in the last bits when a task had three dense components (Ant); two-component tasks matched exactly.
+- **Root Cause**: It passed `np.float64` values to `calculate_weights`, while the live rule passes Python floats. Python 3.12's `sum()` uses compensated summation only for plain floats, so `calculate_c_gain`'s sum rounded differently.
+- **Solution**: `recompute_schedule` converts the ranges and changes with `.tolist()` before the call (`src/darb/online.py`); `tests/test_online.py` checks exact equality with three dense components.
+- **Prevention**: When an offline check must equal a live path bit for bit, give both the same scalar types, not only the same values. The check never runs in training, so the live schedules were unaffected.
+
 
 ## Usage Tips
 
